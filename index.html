@@ -54,23 +54,41 @@ try{$("langA").value=localStorage.getItem("ps-a")||"en-US";$("langB").value=loca
 const status=(m,bad)=>{$("status").textContent=m;$("status").className=bad?"bad":""};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
-let running=false,side="A",rec=null,heard="",speaking=false;
+let running=false,side="A",rec=null,heard="",speaking=false,lastErr="",voiceReady=false;
+function needTap(){
+  running=false;show();
+  $("talk"+side).classList.add("on");
+  status(`Tap "${side==="A"?"You speak":"They speak"}" when ${side==="A"?"you are":"they are"} ready. (iPhone needs a tap to turn the mic back on.)`);
+}
+// iPhone only lets a page speak after a tap: say nothing once, from a tap, after the mic has started.
+function unlockVoice(){if(voiceReady)return;voiceReady=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch{}}
 if(!SR)status("This browser can't do speech recognition. On iPhone, open this page in Safari.",true);
 else status("Pick both languages and press Start. Allow the microphone and speech recognition when asked.");
 
 const show=()=>{for(const s of ["A","B"])$("talk"+s).classList.toggle("on",running&&side===s);$("go").textContent=running?"Stop":"Start"};
 
-function listen(){
+// gesture=true when called straight from a tap. iPhone may refuse to start the mic again without a tap;
+// then we just ask for a tap instead of showing an error.
+function listen(gesture){
   if(!running||speaking)return;
-  try{rec&&rec.abort()}catch{}
+  try{if(rec){rec.onend=null;rec.onerror=null;rec.abort()}}catch{}
   heard="";
   rec=new SR();
   rec.lang=$("lang"+side).value;
   rec.interimResults=true;rec.continuous=false;
   rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;heard=t;$("live").textContent=t};
-  rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){running=false;show();status("Microphone or speech recognition is blocked. In Settings > Safari > Microphone, allow it, and make sure Siri & Dictation is on.",true)}};
-  rec.onend=()=>{const t=heard.trim();$("live").textContent="";if(!running)return;if(t)turn(side,t);else listen()};
-  rec.start();
+  let failed=false;
+  rec.onerror=e=>{
+    lastErr=e.error;
+    if(e.error==="no-speech"||e.error==="aborted")return;
+    failed=true;
+    if(!gesture&&(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="audio-capture")){needTap();return}
+    running=false;show();
+    const help={"not-allowed":"Safari isn't allowed to use the microphone or speech recognition for this site. Tap aA in the address bar > Website Settings > Microphone > Allow, then reload.","service-not-allowed":"Speech recognition is turned off. Turn on Settings > Siri > Talk & Type to Siri (or Siri & Dictation) and Settings > General > Keyboard > Enable Dictation, then reload.","audio-capture":"Another app is using the microphone. Close it and try again.","network":"Speech recognition needs an internet connection."}[e.error]||"";
+    status(`Microphone error "${e.error}". ${help}`,true);
+  };
+  rec.onend=()=>{const t=heard.trim();$("live").textContent="";if(!running||failed)return;if(t)turn(side,t);else listen(false)};
+  try{rec.start()}catch(err){if(!gesture){needTap();return}running=false;show();status(`Couldn't start the microphone: ${err.name||err}. Reload and tap Start.`,true);return}
   status(`Listening to ${side==="A"?"you":"the other person"} in ${nameOf($("lang"+side).value)}…`);
   show();
 }
@@ -97,7 +115,7 @@ async function turn(s,text){
     await say(out,tgt);
     side=s==="A"?"B":"A";
   }catch(e){card.querySelector(".tr").textContent="Translation failed";status("Translation failed: "+e.message,true)}
-  listen();
+  listen(false);
 }
 
 function voiceFor(code){
@@ -120,10 +138,9 @@ $("go").onclick=()=>{
   if(running){running=false;try{rec&&rec.abort()}catch{};speechSynthesis.cancel();show();status("Stopped.");return}
   if(!SR)return;
   running=true;
-  speechSynthesis.speak(new SpeechSynthesisUtterance(""));   // unlocks speech on iPhone
-  listen();
+  listen(true);unlockVoice();
 };
-for(const s of ["A","B"])$("talk"+s).onclick=()=>{side=s;if(!running){running=true;speechSynthesis.speak(new SpeechSynthesisUtterance(""))}listen()};
+for(const s of ["A","B"])$("talk"+s).onclick=()=>{if(!SR)return;side=s;running=true;speechSynthesis.cancel();listen(true);unlockVoice()};
 for(const s of ["A","B"])$("lang"+s).onchange=()=>{try{localStorage.setItem("ps-a",$("langA").value);localStorage.setItem("ps-b",$("langB").value)}catch{}};
 }
 </script>
