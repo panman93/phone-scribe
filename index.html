@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Phone Scribe</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#eeeae4);--quiet:light-dark(#5f5a54,#a7a097);--line:light-dark(#cfcac3,#3a3530);--brick:#c8371e;--blue:light-dark(#1f4fa8,#7aa2ec)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:30px;line-height:1.1;margin:8px 0 4px}
+.lead{color:var(--quiet);margin:0 0 12px;font-size:15px}
+#status{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:15px;margin-bottom:12px}
+#status.bad{color:var(--brick);font-weight:600}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.side h2{margin:0;font-size:17px}.a h2{color:var(--blue)}.b h2{color:var(--brick)}
+select{width:100%;font:inherit;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:44px}
+button.talk{font:inherit;font-weight:700;font-size:16px;min-height:64px;border-radius:12px;border:2px solid currentColor;background:transparent}
+.a button.talk{color:var(--blue)}.b button.talk{color:var(--brick)}
+button.talk.on{color:#fff}.a button.talk.on{background:var(--blue);border-color:var(--blue)}.b button.talk.on{background:var(--brick);border-color:var(--brick)}
+button.go{font:inherit;font-weight:700;font-size:19px;width:100%;min-height:60px;border-radius:12px;border:0;background:var(--ink);color:var(--bg);margin-top:12px}
+.live{min-height:1.5em;color:var(--quiet);font-style:italic;margin-top:10px}
+#log{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.turn{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--blue);border-radius:10px;padding:10px 12px}
+.turn.b{border-left-color:var(--brick)}
+.orig{color:var(--quiet);font-size:14px}.tr{font-size:20px;font-weight:600}
+small{color:var(--quiet);display:block;margin-top:16px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Phone Scribe</h1>
+  <p class="lead">Put the phone between you and press Start. It listens to one person, translates and speaks it, then listens for the other person. Tap a side to choose who speaks next.</p>
+  <div id="status">Loading…</div>
+  <div class="sides">
+    <section class="side a"><h2>You</h2><select id="langA"></select><button class="talk" id="talkA">You speak</button></section>
+    <section class="side b"><h2>Other person</h2><select id="langB"></select><button class="talk" id="talkB">They speak</button></section>
+  </div>
+  <button class="go" id="go">Start</button>
+  <div class="live" id="live"></div>
+  <div id="log"></div>
+  <small>Speech recognition and voices come from your phone. Translation uses the free MyMemory service (about 5,000 characters a day), so what is said is sent to it. Test version.</small>
+</main>
+<script>
+{
+const LANGS=[["en-US","English"],["es-ES","Spanish"],["zh-CN","Chinese (Mandarin)"],["hi-IN","Hindi"],["ar-SA","Arabic"],["fr-FR","French"],["pt-BR","Portuguese"],["ru-RU","Russian"],["ja-JP","Japanese"],["de-DE","German"],["ko-KR","Korean"],["vi-VN","Vietnamese"],["tr-TR","Turkish"],["it-IT","Italian"],["th-TH","Thai"],["pl-PL","Polish"],["uk-UA","Ukrainian"],["nl-NL","Dutch"],["id-ID","Indonesian"],["ro-RO","Romanian"],["el-GR","Greek"],["cs-CZ","Czech"],["sv-SE","Swedish"],["he-IL","Hebrew"],["hu-HU","Hungarian"],["da-DK","Danish"],["fi-FI","Finnish"],["nb-NO","Norwegian"],["ms-MY","Malay"],["ca-ES","Catalan"]];
+const $=id=>document.getElementById(id);
+const nameOf=c=>LANGS.find(l=>l[0]===c)[1];
+for(const s of [$("langA"),$("langB")])s.innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join("");
+try{$("langA").value=localStorage.getItem("ps-a")||"en-US";$("langB").value=localStorage.getItem("ps-b")||"es-ES"}catch{$("langB").value="es-ES"}
+const status=(m,bad)=>{$("status").textContent=m;$("status").className=bad?"bad":""};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+
+let running=false,side="A",rec=null,heard="",speaking=false;
+if(!SR)status("This browser can't do speech recognition. On iPhone, open this page in Safari.",true);
+else status("Pick both languages and press Start. Allow the microphone and speech recognition when asked.");
+
+const show=()=>{for(const s of ["A","B"])$("talk"+s).classList.toggle("on",running&&side===s);$("go").textContent=running?"Stop":"Start"};
+
+function listen(){
+  if(!running||speaking)return;
+  try{rec&&rec.abort()}catch{}
+  heard="";
+  rec=new SR();
+  rec.lang=$("lang"+side).value;
+  rec.interimResults=true;rec.continuous=false;
+  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;heard=t;$("live").textContent=t};
+  rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){running=false;show();status("Microphone or speech recognition is blocked. In Settings > Safari > Microphone, allow it, and make sure Siri & Dictation is on.",true)}};
+  rec.onend=()=>{const t=heard.trim();$("live").textContent="";if(!running)return;if(t)turn(side,t);else listen()};
+  rec.start();
+  status(`Listening to ${side==="A"?"you":"the other person"} in ${nameOf($("lang"+side).value)}…`);
+  show();
+}
+
+async function translate(text,src,tgt){
+  const c=x=>x.split("-")[0]==="zh"?"zh-CN":x.split("-")[0];
+  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+c(src)+"|"+c(tgt));
+  if(!r.ok)throw new Error("translator error "+r.status);
+  const d=await r.json();
+  if(Number(d.responseStatus)!==200)throw new Error(d.responseDetails||"translator error");
+  const tmp=document.createElement("textarea");tmp.innerHTML=d.responseData.translatedText;return tmp.value;
+}
+
+async function turn(s,text){
+  const src=$("lang"+s).value,tgt=$(s==="A"?"langB":"langA").value;
+  const card=document.createElement("div");card.className="turn "+s.toLowerCase();
+  card.innerHTML='<div class="orig"></div><div class="tr">…</div>';
+  card.querySelector(".orig").textContent=(s==="A"?"You: ":"Them: ")+text;
+  $("log").prepend(card);
+  status("Translating…");
+  try{
+    const out=await translate(text,src,tgt);
+    card.querySelector(".tr").textContent=out;
+    await say(out,tgt);
+    side=s==="A"?"B":"A";
+  }catch(e){card.querySelector(".tr").textContent="Translation failed";status("Translation failed: "+e.message,true)}
+  listen();
+}
+
+function voiceFor(code){
+  const vs=speechSynthesis.getVoices(),base=code.split("-")[0];
+  const score=v=>(/premium|enhanced|siri|natural|neural|online|google/i.test(v.name)?5:0)+(v.lang.replace("_","-")===code?1:0);
+  return vs.filter(v=>v.lang.replace("_","-").split("-")[0]===base).sort((a,b)=>score(b)-score(a))[0];
+}
+function say(text,code){
+  return new Promise(res=>{
+    speaking=true;status("Speaking…");
+    const u=new SpeechSynthesisUtterance(text);u.lang=code;const v=voiceFor(code);if(v)u.voice=v;
+    const done=()=>{speaking=false;setTimeout(res,400)};
+    u.onend=u.onerror=done;
+    setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},Math.max(5000,text.length*130));
+    speechSynthesis.speak(u);
+  });
+}
+
+$("go").onclick=()=>{
+  if(running){running=false;try{rec&&rec.abort()}catch{};speechSynthesis.cancel();show();status("Stopped.");return}
+  if(!SR)return;
+  running=true;
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));   // unlocks speech on iPhone
+  listen();
+};
+for(const s of ["A","B"])$("talk"+s).onclick=()=>{side=s;if(!running){running=true;speechSynthesis.speak(new SpeechSynthesisUtterance(""))}listen()};
+for(const s of ["A","B"])$("lang"+s).onchange=()=>{try{localStorage.setItem("ps-a",$("langA").value);localStorage.setItem("ps-b",$("langB").value)}catch{}};
+}
+</script>
+</body>
+</html>
