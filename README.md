@@ -3,6 +3,7 @@
 Live AI translation for conversations, in two parts:
 
 - **`index.html`**: the in-person translator for iPhone (Safari), served by GitHub Pages at https://panman93.github.io/phone-scribe/.
+- **`call.html`**: the free translated call. You share a link, the other person opens it, and the two browsers connect directly (PeerJS). Each side recognises its own speech, translates it with MyMemory, and the other side reads it aloud. No accounts or costs.
 - **`server/`**: the call server. It rings your phone, then the other person's, through Twilio, and translates the call live both ways. Its page ("Call someone") is served by the server itself.
 
 ## How a translated call works
