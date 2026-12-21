@@ -28,12 +28,20 @@ button.go{font:inherit;font-weight:700;font-size:19px;width:100%;min-height:60px
 .turn.b{border-left-color:var(--brick)}
 .orig{color:var(--quiet);font-size:14px}.tr{font-size:20px;font-weight:600}
 small{color:var(--quiet);display:block;margin-top:16px}
+.callcard{display:grid;gap:2px;text-decoration:none;color:#fff;background:#2e7d32;border-radius:14px;padding:14px 16px;margin:4px 0 16px;min-height:44px}
+.callcard strong{font-size:20px}.callcard span{font-size:15px;opacity:.92}
+h2.sect{font-size:20px;margin:0 0 8px}
 </style>
 </head>
 <body>
 <main>
   <h1>Phone Scribe</h1>
   <p class="lead">Put the phone between you and press Start. It listens to one person, translates and speaks it, then listens for the other person. Tap a side to choose who speaks next.</p>
+  <a class="callcard" id="callLink" href="https://phone-scribe.onrender.com/">
+    <strong>Call someone</strong>
+    <span>Ring a phone number and Phone Scribe translates the call live, both ways.</span>
+  </a>
+  <h2 class="sect">In person</h2>
   <div id="status">Loading…</div>
   <div class="sides">
     <section class="side a"><h2>You</h2><select id="langA"></select><button class="talk" id="talkA">You speak</button></section>

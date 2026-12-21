@@ -1,0 +1,23 @@
+# One-click deploy of the call server on Render's free plan.
+services:
+  - type: web
+    name: phone-scribe
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_NUMBER
+        sync: false
+      - key: APP_PASSCODE
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: MYMEMORY_EMAIL
+        sync: false
