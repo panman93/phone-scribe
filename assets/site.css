@@ -1,0 +1,97 @@
+@font-face{font-family:"Instrument Sans";src:url(instrument-sans.woff2) format("woff2");font-weight:400 700;font-display:swap}
+
+:root{
+  color-scheme:light dark;
+  --bg:#fff;--soft:#f1f1f6;--ink:#17142b;--quiet:#5b5870;--line:#8d8a9e;--link:#2a3ee0;--bad:#b3151f;--bad-bg:#ffe9e7;
+  --you:#2a3ee0;--on-you:#fff;--them:#ff9a85;--on-them:#17142b;
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#121019;--soft:#211e2c;--ink:#f4f2fa;--quiet:#b2aec4;--line:#79758c;--link:#a9b4ff;--bad:#ffb3ab;--bad-bg:#43191b}
+}
+
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Instrument Sans",-apple-system,system-ui,"Segoe UI",sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+.top,main{max-width:1080px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+main{padding-bottom:max(40px,env(safe-area-inset-bottom))}
+h1{font-size:clamp(32px,5.5vw,52px);line-height:1.05;letter-spacing:-.025em;font-weight:700;margin:0 0 10px;text-wrap:balance}
+h2{font-size:18px;margin:0}
+.lead{color:var(--quiet);margin:0;max-width:58ch}
+small{display:block;color:var(--quiet);font-size:14px;margin-top:36px;max-width:75ch}
+.hide{display:none!important}
+:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+
+/* header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:max(12px,env(safe-area-inset-top));padding-bottom:12px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;color:inherit;text-decoration:none;min-height:44px;white-space:nowrap}
+.brand img{width:32px;height:32px}
+.top nav{display:flex;background:var(--soft);border-radius:99px;padding:4px}
+.top nav a{display:grid;place-items:center;min-height:44px;padding:0 16px;border-radius:99px;color:var(--quiet);text-decoration:none;font-weight:600;font-size:16px;white-space:nowrap}
+.top nav a[aria-current]{background:var(--ink);color:var(--bg)}
+
+/* controls */
+input,select,button{font:inherit}
+input,select{width:100%;font-size:16px;font-weight:500;min-height:52px;padding:0 14px;border-radius:14px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+select{appearance:none;-webkit-appearance:none;text-overflow:ellipsis;padding-right:36px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%);background-size:6px 6px;background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-repeat:no-repeat}
+button{font-weight:700;font-size:18px;min-height:56px;border-radius:16px;border:0;cursor:pointer;background:var(--you);color:var(--on-you);padding:0 20px}
+button.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+button.end{background:transparent;color:var(--bad);border:1.5px solid currentColor}
+
+#status{background:var(--soft);border-radius:14px;padding:12px 16px;font-weight:500}
+#status:empty{display:none}
+#status.bad{background:var(--bad-bg);color:var(--bad)}
+.live{min-height:1.5em;color:var(--quiet);font-size:19px;text-align:center;overflow-wrap:anywhere}
+
+/* conversation */
+#log{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.turn{max-width:min(85%,560px);border-radius:22px;padding:12px 18px;overflow-wrap:anywhere;align-self:flex-start;background:var(--you);color:var(--on-you);border-bottom-left-radius:5px}
+.turn.b,.turn.them{align-self:flex-end;background:var(--them);color:var(--on-them);border-radius:22px;border-bottom-right-radius:5px}
+.orig{font-size:15px}
+.tr{font-size:21px;line-height:1.3;font-weight:600}
+
+/* in person: one block split between the two speakers, Start on the seam */
+.person #status{margin:20px 0 12px}
+.sides{display:grid;grid-template-columns:1fr 1fr;border-radius:32px;overflow:hidden}
+.side{display:flex;flex-direction:column;gap:12px;padding:clamp(16px,3vw,36px);padding-bottom:84px}
+.side h2{font-size:clamp(19px,3vw,30px);letter-spacing:-.015em}
+.side.a{background:var(--you);color:var(--on-you)}
+.side.b{background:var(--them);color:var(--on-them)}
+.side select{border-color:transparent}
+.talk{flex:1;min-height:clamp(96px,16vw,170px);padding:0 10px;background:transparent;color:inherit;border:2px solid currentColor;border-radius:22px;font-size:clamp(18px,2.4vw,24px)}
+.a .talk.on{background:#fff;color:var(--you);border-color:#fff}
+.b .talk.on{background:var(--on-them);color:#fff;border-color:var(--on-them)}
+.talk.on{animation:pulse 1.6s ease-in-out infinite}
+.side :focus-visible{outline-color:currentColor}
+.go{display:block;position:relative;width:112px;height:112px;margin:-56px auto 8px;border-radius:50%;padding:0;background:var(--ink);color:var(--bg);border:8px solid var(--bg);font-size:21px}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgb(255 255 255/.35)}}
+
+/* call */
+.call{display:grid;gap:20px}
+.scene{display:block;width:100%;height:auto;max-width:520px;margin:20px auto 0}
+.panel{display:grid;gap:14px;background:var(--soft);border-radius:28px;padding:clamp(18px,3vw,28px)}
+label{display:grid;gap:6px;font-weight:600}
+.steps{margin:0;padding-left:1.3em;color:var(--quiet);display:grid;gap:4px}
+.steps li::marker{font-weight:700;color:var(--ink)}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.row>.send{flex:none}
+#link{word-break:break-all;background:var(--bg);padding:12px 14px;border-radius:14px;font-size:16px}
+#ptt{width:200px;height:200px;margin:4px auto;border-radius:50%;font-size:23px;line-height:1.25;padding:0 22px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#ptt.on{background:var(--them);color:var(--on-them);box-shadow:0 0 0 12px color-mix(in srgb,var(--them) 35%,transparent)}
+.stage{display:grid;gap:14px;align-content:start}
+.call #log{margin-top:0}
+/* once a call is under way the introduction makes room for the conversation */
+.call:has(#talk:not(.hide)) .intro{display:none}
+.call:has(#talk:not(.hide)){max-width:680px}
+/* leaving the page would end the call, so the page switcher goes away until it is over */
+body:has(#setup.hide) .top nav{display:none}
+body:has(#setup.hide) .brand{pointer-events:none}
+.call:has(#start.hide) .steps{display:none}
+/* on phones, keep Join and the invite link in view without scrolling */
+@media(max-width:819px){.call:has(#start.hide) .scene,.call:has(#setup.hide) .scene{display:none}}
+
+@media(min-width:820px){
+  .call:not(:has(#talk:not(.hide))){grid-template-columns:1.1fr 1fr;gap:56px;align-items:center;padding-top:32px}
+  .call>small{grid-column:1/-1;margin-top:12px}
+  .person{padding-top:20px}
+}
+@media(max-width:360px){.top nav a{padding:0 11px}.brand span{display:none}.side h2{font-size:17px}.side{padding-inline:14px}}
+@media(prefers-reduced-motion:reduce){.talk.on{animation:none}}
