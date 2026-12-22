@@ -34,6 +34,7 @@
 <script>
 {
 const LANGS=[["en-US","English"],["es-ES","Spanish"],["zh-CN","Chinese (Mandarin)"],["hi-IN","Hindi"],["ar-SA","Arabic"],["fr-FR","French"],["pt-BR","Portuguese"],["ru-RU","Russian"],["ja-JP","Japanese"],["de-DE","German"],["ko-KR","Korean"],["vi-VN","Vietnamese"],["tr-TR","Turkish"],["it-IT","Italian"],["th-TH","Thai"],["pl-PL","Polish"],["uk-UA","Ukrainian"],["nl-NL","Dutch"],["id-ID","Indonesian"],["ro-RO","Romanian"],["el-GR","Greek"],["cs-CZ","Czech"],["sv-SE","Swedish"],["he-IL","Hebrew"],["hu-HU","Hungarian"],["da-DK","Danish"],["fi-FI","Finnish"],["nb-NO","Norwegian"],["ms-MY","Malay"],["ca-ES","Catalan"]];
+const V=PhoneScribeVoice;
 const $=id=>document.getElementById(id);
 const nameOf=c=>LANGS.find(l=>l[0]===c)[1];
 for(const s of [$("langA"),$("langB")])s.innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join("");
@@ -41,14 +42,12 @@ try{$("langA").value=localStorage.getItem("ps-a")||"en-US";$("langB").value=loca
 const status=(m,bad)=>{$("status").textContent=m;$("status").className=bad?"bad":""};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
-let running=false,side="A",rec=null,heard="",speaking=false,lastErr="",voiceReady=false;
+let running=false,side="A",rec=null,heard="",speaking=false,lastErr="";
 function needTap(){
   running=false;show();
   $("talk"+side).classList.add("on");
   status(`Tap "${side==="A"?"You speak":"They speak"}" when ${side==="A"?"you are":"they are"} ready. (iPhone needs a tap to turn the mic back on.)`);
 }
-// iPhone only lets a page speak after a tap: say nothing once, from a tap, after the mic has started.
-function unlockVoice(){if(voiceReady)return;voiceReady=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch{}}
 if(!SR)status("This browser can't do speech recognition. On iPhone, open this page in Safari.",true);
 else status("Pick both languages and press Start. Allow the microphone and speech recognition when asked.");
 
@@ -105,24 +104,20 @@ async function turn(s,text){
   listen(false);
 }
 
-function say(text,code){
-  return new Promise(res=>{
-    speaking=true;status("Speaking…");
-    const u=PhoneScribeVoice.utterance(text,code);
-    const done=()=>{speaking=false;setTimeout(res,400)};
-    u.onend=u.onerror=done;
-    setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},Math.max(5000,text.length*130));
-    speechSynthesis.speak(u);
-  });
+// iPhone needs a short gap between the voice ending and the mic starting.
+async function say(text,code){
+  speaking=true;status("Speaking…");
+  await V.speak(text,code);
+  speaking=false;await new Promise(r=>setTimeout(r,400));
 }
 
 $("go").onclick=()=>{
-  if(running){running=false;try{rec&&rec.abort()}catch{};speechSynthesis.cancel();show();status("Stopped.");return}
+  if(running){running=false;try{rec&&rec.abort()}catch{};V.hush();show();status("Stopped.");return}
   if(!SR)return;
   running=true;
-  listen(true);unlockVoice();
+  listen(true);V.unlock();
 };
-for(const s of ["A","B"])$("talk"+s).onclick=()=>{if(!SR)return;side=s;running=true;speechSynthesis.cancel();listen(true);unlockVoice()};
+for(const s of ["A","B"])$("talk"+s).onclick=()=>{if(!SR)return;side=s;running=true;V.hush();listen(true);V.unlock()};
 for(const s of ["A","B"])$("lang"+s).onchange=()=>{try{localStorage.setItem("ps-a",$("langA").value);localStorage.setItem("ps-b",$("langB").value)}catch{}};
 }
 </script>

@@ -1,4 +1,6 @@
-// Picks and plays the most natural voice this device offers. Shared by index.html and call.html.
+// Speaks translations. Shared by index.html and call.html.
+// Uses Google's human-sounding Chirp 3 HD voices when the owner has saved a Google key on this device,
+// otherwise the most natural voice the device offers.
 const PhoneScribeVoice=(()=>{
   // Robotic and joke voices that Apple devices list next to the good ones, and eSpeak.
   // Names from https://github.com/readium/speech (json/filters).
@@ -38,5 +40,77 @@ const PhoneScribeVoice=(()=>{
   // True only when the device has told us its voices and none speak this language.
   const missing=code=>supported&&speechSynthesis.getVoices().length>0&&!list(code).length;
   if(supported)speechSynthesis.getVoices();              // starts loading the list
-  return {list,best,id,remember,utterance,missing,sample:code=>SAMPLE[base(code)]||SAMPLE.en};
+
+  // ---------- human-sounding voices (Google Cloud Text-to-Speech, Chirp 3 HD) ----------
+  // The key stays in this browser. It is never put in the page, the invite link or the call.
+  const HUMAN_VOICES=[["Sulafat","woman"],["Aoede","woman"],["Kore","woman"],["Achird","man"],["Charon","man"],["Puck","man"]];
+  const HUMAN_LANG={ar:"ar-XA",zh:"cmn-CN"},NOT_HUMAN=["ca","ms"];   // no Chirp 3 HD voice for Catalan or Malay
+  const FREE_LIMIT=900000;                                // Google gives 1,000,000 free characters a month; stop short of it
+  const get=k=>{try{return localStorage.getItem(k)||""}catch{return ""}};
+  const put=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch{}};
+  const month=()=>"ps-human-used-"+new Date().toISOString().slice(0,7);
+  const human={
+    voices:HUMAN_VOICES,limit:FREE_LIMIT,error:"",
+    get key(){return get("ps-google-key")},set key(v){put("ps-google-key",v.trim());human.error=""},
+    get voice(){const v=get("ps-human-voice");return HUMAN_VOICES.some(x=>x[0]===v)?v:HUMAN_VOICES[0][0]},set voice(v){put("ps-human-voice",v)},
+    get used(){return Number(get(month()))||0},
+    ready:code=>Boolean(human.key)&&!NOT_HUMAN.includes(base(code)),
+    // Returns MP3 audio as base64, or null when the device voice should be used instead.
+    async make(text,code){
+      if(!human.ready(code)||!text)return null;
+      if(human.used+text.length>FREE_LIMIT){human.error="This month's free allowance is used up, so the phone's own voice is speaking.";return null}
+      const lang=HUMAN_LANG[base(code)]||code;
+      try{
+        const res=await fetch("https://texttospeech.googleapis.com/v1/text:synthesize",{
+          method:"POST",headers:{"content-type":"application/json","x-goog-api-key":human.key},signal:AbortSignal.timeout(6000),
+          body:JSON.stringify({input:{text},voice:{languageCode:lang,name:`${lang}-Chirp3-HD-${human.voice}`},audioConfig:{audioEncoding:"MP3",speakingRate:.95}})});
+        const data=await res.json();
+        if(!res.ok)throw new Error(data.error?.message||"error "+res.status);
+        put(month(),String(human.used+text.length));
+        human.error="";
+        return data.audioContent||null;
+      }catch(e){human.error="Google voice problem, so the phone's own voice is speaking: "+e.message;return null}
+    },
+  };
+
+  // ---------- playing, one phrase at a time ----------
+  const player=new Audio();
+  let unlocked=false,line=Promise.resolve(),turn=0,stopCurrent=null;
+  // Phones only let a page make sound after a tap, so play silence once from inside one.
+  function unlock(){
+    if(unlocked)return;unlocked=true;
+    try{// 0.05 s of silence as a WAV file
+      player.src="data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSADAAAA"+"A".repeat(1066)+"==";player.play().catch(()=>{})}catch{}
+    if(supported)try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch{}
+  }
+  const playAudio=b64=>new Promise((res,rej)=>{
+    let over=false;
+    const end=f=>v=>{if(over)return;over=true;player.onended=player.onerror=stopCurrent=null;f(v)};
+    stopCurrent=()=>{player.pause();end(res)()};
+    player.onended=end(res);player.onerror=end(rej);
+    player.src="data:audio/mpeg;base64,"+b64;
+    player.play().catch(end(rej));
+  });
+  const playDevice=(text,code)=>new Promise(res=>{
+    if(!supported)return res();
+    const u=utterance(text,code);let timer,over=false;
+    const end=()=>{if(over)return;over=true;clearInterval(timer);stopCurrent=null;res()};
+    stopCurrent=()=>{end();speechSynthesis.cancel()};
+    u.onend=u.onerror=end;
+    // Some browsers never report the end.
+    setTimeout(()=>{if(!over)timer=setInterval(()=>{if(!speechSynthesis.speaking)end()},500)},Math.max(5000,text.length*130));
+    speechSynthesis.speak(u);
+  });
+  // Speaks after anything already queued. `audio` is ready-made MP3 from the other side of a call.
+  function speak(text,code,{audio=null,device=false}={}){
+    const mine=turn,ready=audio?Promise.resolve(audio):device?Promise.resolve(null):human.make(text,code);
+    return line=line.then(async()=>{
+      const mp3=await ready;
+      if(mine!==turn)return;
+      if(mp3)try{return await playAudio(mp3)}catch{}
+      if(mine===turn)await playDevice(text,code);
+    });
+  }
+  function hush(){turn++;if(stopCurrent)stopCurrent();if(supported)speechSynthesis.cancel()}
+  return {list,best,id,remember,missing,human,unlock,speak,hush,sample:code=>SAMPLE[base(code)]||SAMPLE.en};
 })();

@@ -4,7 +4,7 @@ Live AI translation for conversations, in these parts:
 
 - **`index.html`**: the in-person translator for iPhone (Safari), served by GitHub Pages at https://panman93.github.io/phone-scribe/.
 - **`call.html`**: the free translated call. You share a link, the other person opens it, and the two browsers connect directly (PeerJS). The caller picks both languages, and either person can change them during the call. Each side recognises its own speech, translates it with MyMemory, and the other side reads it aloud. No accounts or costs.
-- **`assets/`**: the shared look of both pages (`site.css`), the voice picker (`voice.js`, which skips the robotic voices some phones list), the icon, and the Instrument Sans font (SIL Open Font License).
+- **`assets/`**: the shared look of both pages (`site.css`), the voice picker (`voice.js`, which skips the robotic voices some phones list and can use Google Chirp 3 HD voices with a key saved in the browser), the icon, and the Instrument Sans font (SIL Open Font License).
 - **`server/`**: the call server. It rings your phone, then the other person's, through Twilio, and translates the call live both ways. Its page ("Call someone") is served by the server itself.
 
 ## How a translated call works
