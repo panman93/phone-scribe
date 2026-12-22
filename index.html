@@ -60,7 +60,7 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
 const APPLE_TOUCH=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
 const speaker=s=>s==="A"?"You speak":"They speak";
-let running=false,side="A",rec=null,heard="",step=0,quiet=0,hint=null;
+let running=false,side="A",rec=null,heard="",step=0,quiet=0,hint=null,pause=null;
 let direct=true;   // the next tap must start the mic at once, which is what makes the phone ask for permission
 function needTap(){
   running=false;direct=true;show();
@@ -73,7 +73,7 @@ else status("Pick both languages and press Start. Allow the microphone and speec
 const show=()=>{for(const s of ["A","B"])$("talk"+s).classList.toggle("on",running&&side===s);$("go").textContent=running?"Stop":"Start";$("voiceSet").disabled=running};
 
 function closeMic(){
-  clearTimeout(hint);
+  clearTimeout(hint);clearTimeout(pause);
   const r=rec;rec=null;
   if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch{}}
   $("live").textContent="";
@@ -92,10 +92,21 @@ async function listen({now=false,primed=false}={}){
   const r=rec=new SR();
   r.lang=$("lang"+side).value;
   r.interimResults=true;r.continuous=false;
-  r.onresult=e=>{let t="";for(const x of e.results)t+=x[0].transcript;heard=t;$("live").textContent=t;clearTimeout(hint)};
+  r.onresult=e=>{let t="";for(const x of e.results)t+=x[0].transcript;
+    if(rec!==r||!t.trim()||t===heard)return;
+    heard=t;$("live").textContent=t;clearTimeout(hint);
+    // iPhones often show the words but never report that the person has finished. So once the words stop
+    // changing, end the session ourselves, and if even that gets no answer, go on with what was heard.
+    clearTimeout(pause);
+    pause=setTimeout(()=>{
+      status("Translating…");
+      try{r.stop()}catch{}
+      pause=setTimeout(()=>{if(rec===r)finish()},1500);
+    },APPLE_TOUCH?1800:4000);
+  };
   r.onerror=e=>{
     if(e.error==="no-speech"||e.error==="aborted")return;
-    failed=true;clearTimeout(hint);
+    failed=true;clearTimeout(hint);clearTimeout(pause);
     if(!now&&(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="audio-capture")){needTap();return}
     running=false;direct=true;show();
     const help={"not-allowed":"Safari isn't allowed to use the microphone or speech recognition for this site. Tap aA in the address bar > Website Settings > Microphone > Allow, then reload.","service-not-allowed":"Speech recognition is turned off. Turn on Settings > Siri > Talk & Type to Siri (or Siri & Dictation) and Settings > General > Keyboard > Enable Dictation, then reload.","audio-capture":"Another app is using the microphone. Close it and try again.","network":"Speech recognition needs an internet connection."}[e.error]||"";
@@ -103,7 +114,7 @@ async function listen({now=false,primed=false}={}){
   };
   r.onend=()=>{
     if(rec===r)rec=null;
-    clearTimeout(hint);
+    clearTimeout(hint);clearTimeout(pause);
     const t=heard.trim();$("live").textContent="";
     if(!running||failed)return;
     if(t){quiet=0;turn(side,t);return}
@@ -116,17 +127,26 @@ async function listen({now=false,primed=false}={}){
     running=false;show();status(`Couldn't start the microphone: ${err.name||err}. Reload and tap Start.`,true);return;
   }
   direct=false;
-  status(`Listening to ${side==="A"?"you":"the other person"} in ${nameOf($("lang"+side).value)}…`);
+  status(`Listening to ${side==="A"?"you":"the other person"} in ${nameOf($("lang"+side).value)}… Pause when finished, or tap "${speaker(side)}".`);
   if(APPLE_TOUCH)hint=setTimeout(()=>status(`Still listening. If you are talking and no words appear, tap "${speaker(side)}" again. If that doesn't help, close Safari completely (swipe it away) and open this page again.`),12000);
 }
 
 async function translate(text,src,tgt){
   const c=x=>x.split("-")[0]==="zh"?"zh-CN":x.split("-")[0];
-  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+c(src)+"|"+c(tgt),{signal:AbortSignal.timeout(12000)});
+  // mtonly: translate the sentence itself. Without it MyMemory may answer with a similar sentence someone else once translated.
+  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&mtonly=1&langpair="+c(src)+"|"+c(tgt),{signal:AbortSignal.timeout(12000)});
+  if(r.status===429)throw Object.assign(new Error("The free translator's daily limit is used up on this internet connection. It resets within 24 hours."),{limit:true});
   if(!r.ok)throw new Error("translator error "+r.status);
   const d=await r.json();
   if(Number(d.responseStatus)!==200)throw new Error(d.responseDetails||"translator error");
   const tmp=document.createElement("textarea");tmp.innerHTML=d.responseData.translatedText;return tmp.value;
+}
+
+// Translate what has been heard so far without waiting for the phone to end the session.
+function finish(){
+  const said=heard.trim(),from=side;
+  step++;closeMic();heard="";quiet=0;show();
+  turn(from,said);
 }
 
 async function turn(s,text){
@@ -137,11 +157,12 @@ async function turn(s,text){
   card.querySelector(".orig").textContent=(s==="A"?"You: ":"Them: ")+text;
   $("log").prepend(card);
   side=s;status("Translating…");
-  let out;
+  let out,limit=false;
   try{out=await translate(text,src,tgt)}
-  catch(e){card.querySelector(".tr").textContent="Translation failed: "+e.message+". Please say it again."}
+  catch(e){limit=!!e.limit;card.querySelector(".tr").textContent=limit?e.message:"Translation failed: "+e.message+". Please say it again."}
   if(out!==undefined)card.querySelector(".tr").textContent=out;
   if(me!==step)return;                       // someone tapped a side or Stop meanwhile
+  if(limit){running=false;show();status(card.querySelector(".tr").textContent,true);return}
   if(out===undefined){listen();return}
   status("Speaking…");
   const by=await V.speak(out,tgt,voiceFor(tgt));
@@ -155,9 +176,9 @@ async function turn(s,text){
 
 function begin(s){
   if(!SR)return;
-  const said=heard.trim(),from=side,switching=running&&rec&&said&&s!==from;
+  const done=running&&rec&&heard.trim();   // a tap on either side while words are showing means "finished"
   running=true;quiet=0;V.hush();keepAwake();
-  if(switching){step++;closeMic();heard="";show();turn(from,said);return}   // the first person has finished: translate that first
+  if(done){finish();return}
   side=s;
   listen({now:direct});V.unlock({audio:!!V.human.key});
 }
