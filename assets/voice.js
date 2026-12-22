@@ -60,14 +60,14 @@ const PhoneScribeVoice=(()=>{
     get used(){return Number(get(month()))||0},
     ready:code=>Boolean(human.key)&&!NOT_HUMAN.includes(base(code)),
     // Returns MP3 audio as base64, or null when the device voice should be used instead.
-    async make(text,code){
+    async make(text,code,voice=human.voice){
       if(!human.ready(code)||!text)return null;
       if(human.used+text.length>FREE_LIMIT){human.error="This month's free allowance is used up, so the phone's own voice is speaking.";return null}
       const lang=HUMAN_LANG[base(code)]||code;
       try{
         const res=await fetch("https://texttospeech.googleapis.com/v1/text:synthesize",{
           method:"POST",headers:{"content-type":"application/json","x-goog-api-key":human.key},signal:AbortSignal.timeout(6000),
-          body:JSON.stringify({input:{text},voice:{languageCode:lang,name:`${lang}-Chirp3-HD-${human.voice}`},audioConfig:{audioEncoding:"MP3",speakingRate:.95}})});
+          body:JSON.stringify({input:{text},voice:{languageCode:lang,name:`${lang}-Chirp3-HD-${voice}`},audioConfig:{audioEncoding:"MP3",speakingRate:.95}})});
         const data=await res.json();
         if(!res.ok)throw new Error(data.error?.message||"error "+res.status);
         put(month(),String(human.used+text.length));
@@ -79,17 +79,20 @@ const PhoneScribeVoice=(()=>{
 
   // ---------- playing, one phrase at a time ----------
   const player=new Audio();
-  let unlocked=false,line=Promise.resolve(),turn=0,stopCurrent=null;
+  let unlocked=false,voiceUnlocked=false,current=null,line=Promise.resolve(),turn=0,stopCurrent=null;
   // Phones only let a page make sound after a tap, so play silence once from inside one.
-  function unlock(){
-    if(unlocked)return;unlocked=true;
-    try{// 0.05 s of silence as a WAV file
+  // `audio:false` skips the MP3 player when only the phone's own voice will be used.
+  function unlock({audio=true}={}){
+    if(audio&&!unlocked)try{unlocked=true;
+      // 0.05 s of silence as a WAV file
       player.src="data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSADAAAA"+"A".repeat(1066)+"==";player.play().catch(()=>{})}catch{}
-    if(supported)try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch{}
+    if(supported&&!voiceUnlocked)try{voiceUnlocked=true;const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch{}
   }
   const playAudio=b64=>new Promise((res,rej)=>{
     let over=false;
-    const end=f=>v=>{if(over)return;over=true;player.onended=player.onerror=stopCurrent=null;f(v)};
+    // If the phone pauses the sound (a call, a notification) "ended" never comes, so watch for that too.
+    const watch=setInterval(()=>{if(player.paused)end(res)()},1000);
+    const end=f=>v=>{if(over)return;over=true;clearInterval(watch);player.onended=player.onerror=stopCurrent=null;f(v)};
     stopCurrent=()=>{player.pause();end(res)()};
     player.onended=end(res);player.onerror=end(rej);
     player.src="data:audio/mpeg;base64,"+b64;
@@ -97,7 +100,7 @@ const PhoneScribeVoice=(()=>{
   });
   const playDevice=(text,code)=>new Promise(res=>{
     if(!supported)return res();
-    const u=utterance(text,code);let timer,over=false;
+    const u=current=utterance(text,code);let timer,over=false;
     const end=()=>{if(over)return;over=true;clearInterval(timer);stopCurrent=null;res()};
     stopCurrent=()=>{end();speechSynthesis.cancel()};
     u.onend=u.onerror=end;
@@ -105,16 +108,25 @@ const PhoneScribeVoice=(()=>{
     setTimeout(()=>{if(!over)timer=setInterval(()=>{if(!speechSynthesis.speaking)end()},500)},Math.max(5000,text.length*130));
     speechSynthesis.speak(u);
   });
-  // Speaks after anything already queued. `audio` is ready-made MP3 from the other side of a call.
-  function speak(text,code,{audio=null,device=false}={}){
-    const mine=turn,ready=audio?Promise.resolve(audio):device?Promise.resolve(null):human.make(text,code);
+  // A quiet, very short word in the phone's own voice. See listen() in index.html for why iPhones need it.
+  const cue=()=>new Promise(res=>{
+    if(!supported)return res();
+    const u=current=utterance("OK","en-US");u.volume=.2;u.rate=1.2;
+    const t=setTimeout(res,2500);
+    u.onend=u.onerror=()=>{clearTimeout(t);res()};
+    speechSynthesis.speak(u);
+  });
+  // Speaks after anything already queued. `audio` is ready-made MP3 from the other side of a call,
+  // `voice` one of human.voices. Resolves to "device" when the phone's own voice spoke last.
+  function speak(text,code,{audio=null,device=false,voice}={}){
+    const mine=turn,ready=audio?Promise.resolve(audio):device?Promise.resolve(null):human.make(text,code,voice);
     return line=line.then(async()=>{
       const mp3=await ready;
       if(mine!==turn)return;
       if(mp3)try{return await playAudio(mp3)}catch{}
-      if(mine===turn)await playDevice(text,code);
+      if(mine===turn){await playDevice(text,code);return "device"}
     });
   }
   function hush(){turn++;if(stopCurrent)stopCurrent();if(supported)speechSynthesis.cancel()}
-  return {list,best,id,remember,missing,human,unlock,speak,hush,sample:code=>SAMPLE[base(code)]||SAMPLE.en};
+  return {list,best,id,remember,missing,human,unlock,cue,speak,hush,sample:code=>SAMPLE[base(code)]||SAMPLE.en};
 })();

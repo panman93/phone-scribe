@@ -64,6 +64,12 @@ button.end{background:transparent;color:var(--bad);border:1.5px solid currentCol
 .go{display:block;position:relative;width:112px;height:112px;margin:-56px auto 8px;border-radius:50%;padding:0;background:var(--ink);color:var(--bg);border:8px solid var(--bg);font-size:21px}
 @keyframes pulse{50%{box-shadow:0 0 0 8px rgb(255 255 255/.35)}}
 
+#voices{margin-top:24px}
+#voices fieldset{border:0;margin:0;padding:0}
+#voices fieldset:disabled{opacity:.55}
+.pick{display:grid;gap:10px;align-content:start}
+@media(min-width:620px){#pickers{grid-template-columns:1fr 1fr}}
+
 /* call */
 .call{display:grid;gap:20px}
 .scene{display:block;width:100%;height:auto;max-width:520px;margin:20px auto 0}
