@@ -30,6 +30,7 @@
   <div id="log" aria-live="polite"></div>
   <small>Speech recognition and voices come from your phone. Translation uses the free MyMemory service (about 5,000 characters a day), so what is said is sent to it. Test version.</small>
 </main>
+<script src="assets/voice.js"></script>
 <script>
 {
 const LANGS=[["en-US","English"],["es-ES","Spanish"],["zh-CN","Chinese (Mandarin)"],["hi-IN","Hindi"],["ar-SA","Arabic"],["fr-FR","French"],["pt-BR","Portuguese"],["ru-RU","Russian"],["ja-JP","Japanese"],["de-DE","German"],["ko-KR","Korean"],["vi-VN","Vietnamese"],["tr-TR","Turkish"],["it-IT","Italian"],["th-TH","Thai"],["pl-PL","Polish"],["uk-UA","Ukrainian"],["nl-NL","Dutch"],["id-ID","Indonesian"],["ro-RO","Romanian"],["el-GR","Greek"],["cs-CZ","Czech"],["sv-SE","Swedish"],["he-IL","Hebrew"],["hu-HU","Hungarian"],["da-DK","Danish"],["fi-FI","Finnish"],["nb-NO","Norwegian"],["ms-MY","Malay"],["ca-ES","Catalan"]];
@@ -104,15 +105,10 @@ async function turn(s,text){
   listen(false);
 }
 
-function voiceFor(code){
-  const vs=speechSynthesis.getVoices(),base=code.split("-")[0];
-  const score=v=>(/premium|enhanced|siri|natural|neural|online|google/i.test(v.name)?5:0)+(v.lang.replace("_","-")===code?1:0);
-  return vs.filter(v=>v.lang.replace("_","-").split("-")[0]===base).sort((a,b)=>score(b)-score(a))[0];
-}
 function say(text,code){
   return new Promise(res=>{
     speaking=true;status("Speaking…");
-    const u=new SpeechSynthesisUtterance(text);u.lang=code;const v=voiceFor(code);if(v)u.voice=v;
+    const u=PhoneScribeVoice.utterance(text,code);
     const done=()=>{speaking=false;setTimeout(res,400)};
     u.onend=u.onerror=done;
     setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},Math.max(5000,text.length*130));
