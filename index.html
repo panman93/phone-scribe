@@ -28,7 +28,23 @@
   <button class="go" id="go">Start</button>
   <div class="live" id="live"></div>
   <div id="log" aria-live="polite"></div>
-  <small>Speech recognition and voices come from your phone. Translation uses the free MyMemory service (about 5,000 characters a day), so what is said is sent to it. Test version.</small>
+  <details class="panel" id="voices"><summary>Voices</summary>
+    <fieldset class="prefs" id="voiceSet">
+      <div class="prefs" id="pickers">
+        <div class="pick"><label><span id="nameA"></span><select id="voiceA"></select></label><button class="alt" id="playA" type="button">Play a sample</button></div>
+        <div class="pick"><label><span id="nameB"></span><select id="voiceB"></select></label><button class="alt" id="playB" type="button">Play a sample</button></div>
+      </div>
+      <details id="human"><summary>Human-sounding voices</summary>
+        <div class="prefs">
+          <p>Uses Google's most natural voices. It needs your own Google Cloud key, which is saved only on this device and shared with the Call page. The first 1 million characters each month are free, and this page stops at 900,000. Translations are sent to Google to be spoken.</p>
+          <label>Google key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <div class="row"><button id="keySave" type="button">Save and test</button><button id="keyClear" type="button" class="alt">Remove</button></div>
+          <p id="humanNote" role="status"></p>
+        </div>
+      </details>
+    </fieldset>
+  </details>
+  <small>Speech recognition and voices come from your phone, unless you add Google's human-sounding voices. Translation uses the free MyMemory service (about 5,000 characters a day), so what is said is sent to it. Test version.</small>
 </main>
 <script src="assets/voice.js"></script>
 <script>
@@ -42,46 +58,71 @@ try{$("langA").value=localStorage.getItem("ps-a")||"en-US";$("langB").value=loca
 const status=(m,bad)=>{$("status").textContent=m;$("status").className=bad?"bad":""};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 
-let running=false,side="A",rec=null,heard="",speaking=false,lastErr="";
+const APPLE_TOUCH=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+const speaker=s=>s==="A"?"You speak":"They speak";
+let running=false,side="A",rec=null,heard="",step=0,quiet=0,hint=null;
+let direct=true;   // the next tap must start the mic at once, which is what makes the phone ask for permission
 function needTap(){
-  running=false;show();
+  running=false;direct=true;show();
   $("talk"+side).classList.add("on");
-  status(`Tap "${side==="A"?"You speak":"They speak"}" when ${side==="A"?"you are":"they are"} ready. (iPhone needs a tap to turn the mic back on.)`);
+  status(`Tap "${speaker(side)}" when ${side==="A"?"you are":"they are"} ready.`);
 }
 if(!SR)status("This browser can't do speech recognition. On iPhone, open this page in Safari.",true);
 else status("Pick both languages and press Start. Allow the microphone and speech recognition when asked.");
 
-const show=()=>{for(const s of ["A","B"])$("talk"+s).classList.toggle("on",running&&side===s);$("go").textContent=running?"Stop":"Start"};
+const show=()=>{for(const s of ["A","B"])$("talk"+s).classList.toggle("on",running&&side===s);$("go").textContent=running?"Stop":"Start";$("voiceSet").disabled=running};
 
-// gesture=true when called straight from a tap. iPhone may refuse to start the mic again without a tap;
-// then we just ask for a tap instead of showing an error.
-function listen(gesture){
-  if(!running||speaking)return;
-  try{if(rec){rec.onend=null;rec.onerror=null;rec.abort()}}catch{}
+function closeMic(){
+  clearTimeout(hint);
+  const r=rec;rec=null;
+  if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{r.abort()}catch{}}
+  $("live").textContent="";
+}
+
+// Opens the mic for the current side. `step` changes on every tap and every turn, so anything older gives up.
+// iPhones can go deaf after the first session: the mic opens but nothing is ever heard, with no error
+// (https://bugs.webkit.org/show_bug.cgi?id=321436). What people there found to help is starting the mic right
+// after the phone's own voice finishes speaking, so unless it just did (`primed`), a quiet "OK" goes first.
+async function listen({now=false,primed=false}={}){
+  const me=++step;
+  closeMic();show();
+  if(APPLE_TOUCH&&!now&&!primed){status("One moment…");await V.cue();if(me!==step||!running)return}
   heard="";
-  rec=new SR();
-  rec.lang=$("lang"+side).value;
-  rec.interimResults=true;rec.continuous=false;
-  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;heard=t;$("live").textContent=t};
   let failed=false;
-  rec.onerror=e=>{
-    lastErr=e.error;
+  const r=rec=new SR();
+  r.lang=$("lang"+side).value;
+  r.interimResults=true;r.continuous=false;
+  r.onresult=e=>{let t="";for(const x of e.results)t+=x[0].transcript;heard=t;$("live").textContent=t;clearTimeout(hint)};
+  r.onerror=e=>{
     if(e.error==="no-speech"||e.error==="aborted")return;
-    failed=true;
-    if(!gesture&&(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="audio-capture")){needTap();return}
-    running=false;show();
+    failed=true;clearTimeout(hint);
+    if(!now&&(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="audio-capture")){needTap();return}
+    running=false;direct=true;show();
     const help={"not-allowed":"Safari isn't allowed to use the microphone or speech recognition for this site. Tap aA in the address bar > Website Settings > Microphone > Allow, then reload.","service-not-allowed":"Speech recognition is turned off. Turn on Settings > Siri > Talk & Type to Siri (or Siri & Dictation) and Settings > General > Keyboard > Enable Dictation, then reload.","audio-capture":"Another app is using the microphone. Close it and try again.","network":"Speech recognition needs an internet connection."}[e.error]||"";
     status(`Microphone error "${e.error}". ${help}`,true);
   };
-  rec.onend=()=>{const t=heard.trim();$("live").textContent="";if(!running||failed)return;if(t)turn(side,t);else listen(false)};
-  try{rec.start()}catch(err){if(!gesture){needTap();return}running=false;show();status(`Couldn't start the microphone: ${err.name||err}. Reload and tap Start.`,true);return}
+  r.onend=()=>{
+    if(rec===r)rec=null;
+    clearTimeout(hint);
+    const t=heard.trim();$("live").textContent="";
+    if(!running||failed)return;
+    if(t){quiet=0;turn(side,t);return}
+    // Nobody spoke. Keep listening, but don't say the quiet "OK" over and over on an iPhone.
+    if(APPLE_TOUCH&&++quiet>=3){quiet=0;needTap()}else listen();
+  };
+  try{r.start()}catch(err){
+    rec=null;
+    if(!now){needTap();return}
+    running=false;show();status(`Couldn't start the microphone: ${err.name||err}. Reload and tap Start.`,true);return;
+  }
+  direct=false;
   status(`Listening to ${side==="A"?"you":"the other person"} in ${nameOf($("lang"+side).value)}…`);
-  show();
+  if(APPLE_TOUCH)hint=setTimeout(()=>status(`Still listening. If you are talking and no words appear, tap "${speaker(side)}" again. If that doesn't help, close Safari completely (swipe it away) and open this page again.`),12000);
 }
 
 async function translate(text,src,tgt){
   const c=x=>x.split("-")[0]==="zh"?"zh-CN":x.split("-")[0];
-  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+c(src)+"|"+c(tgt));
+  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+c(src)+"|"+c(tgt),{signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw new Error("translator error "+r.status);
   const d=await r.json();
   if(Number(d.responseStatus)!==200)throw new Error(d.responseDetails||"translator error");
@@ -89,36 +130,101 @@ async function translate(text,src,tgt){
 }
 
 async function turn(s,text){
+  const me=++step;
   const src=$("lang"+s).value,tgt=$(s==="A"?"langB":"langA").value;
   const card=document.createElement("div");card.className="turn "+s.toLowerCase();
   card.innerHTML='<div class="orig"></div><div class="tr">…</div>';
   card.querySelector(".orig").textContent=(s==="A"?"You: ":"Them: ")+text;
   $("log").prepend(card);
-  status("Translating…");
-  try{
-    const out=await translate(text,src,tgt);
-    card.querySelector(".tr").textContent=out;
-    await say(out,tgt);
-    side=s==="A"?"B":"A";
-  }catch(e){card.querySelector(".tr").textContent="Translation failed";status("Translation failed: "+e.message,true)}
-  listen(false);
+  side=s;status("Translating…");
+  let out;
+  try{out=await translate(text,src,tgt)}
+  catch(e){card.querySelector(".tr").textContent="Translation failed: "+e.message+". Please say it again."}
+  if(out!==undefined)card.querySelector(".tr").textContent=out;
+  if(me!==step)return;                       // someone tapped a side or Stop meanwhile
+  if(out===undefined){listen();return}
+  status("Speaking…");
+  const by=await V.speak(out,tgt,voiceFor(tgt));
+  humanNote();
+  if(me!==step)return;
+  side=s==="A"?"B":"A";
+  // iPhone needs the mic opened straight after its own voice; elsewhere a short gap avoids hearing the voice's tail.
+  if(!APPLE_TOUCH){await new Promise(r=>setTimeout(r,400));if(me!==step)return}
+  listen({primed:by==="device"});
 }
 
-// iPhone needs a short gap between the voice ending and the mic starting.
-async function say(text,code){
-  speaking=true;status("Speaking…");
-  await V.speak(text,code);
-  speaking=false;await new Promise(r=>setTimeout(r,400));
-}
-
-$("go").onclick=()=>{
-  if(running){running=false;try{rec&&rec.abort()}catch{};V.hush();show();status("Stopped.");return}
+function begin(s){
   if(!SR)return;
-  running=true;
-  listen(true);V.unlock();
+  const said=heard.trim(),from=side,switching=running&&rec&&said&&s!==from;
+  running=true;quiet=0;V.hush();keepAwake();
+  if(switching){step++;closeMic();heard="";show();turn(from,said);return}   // the first person has finished: translate that first
+  side=s;
+  listen({now:direct});V.unlock({audio:!!V.human.key});
+}
+$("go").onclick=()=>{
+  if(!running){begin(side);return}
+  running=false;step++;closeMic();heard="";V.hush();show();status("Stopped.");
+  try{wake&&wake.release()}catch{};wake=null;
 };
-for(const s of ["A","B"])$("talk"+s).onclick=()=>{if(!SR)return;side=s;running=true;V.hush();listen(true);V.unlock()};
-for(const s of ["A","B"])$("lang"+s).onchange=()=>{try{localStorage.setItem("ps-a",$("langA").value);localStorage.setItem("ps-b",$("langB").value)}catch{}};
+for(const s of ["A","B"])$("talk"+s).onclick=()=>begin(s);
+
+// Keep the screen on, because the phone turns the mic off when it sleeps.
+let wake=null;
+async function keepAwake(){try{if(!wake||wake.released)wake=await navigator.wakeLock.request("screen")}catch{}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&running)keepAwake()});
+
+// ---------- voices: one choice for each language ----------
+const load=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const keep=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const pickKey=code=>"ps-person-voice-"+code.split("-")[0];   // "device" or the name of a human-sounding voice
+function voiceFor(code){
+  const p=load(pickKey(code));
+  return p==="device"?{device:true}:{voice:V.human.voices.some(v=>v[0]===p)?p:V.human.voice};
+}
+function fillVoices(){
+  for(const s of ["A","B"]){
+    const code=$("lang"+s).value,vs=V.list(code),human=V.human.ready(code),pick=voiceFor(code),best=V.best(code);
+    const options=human?V.human.voices.map(([n,who])=>new Option(`${n} (human-sounding ${who})`,"human:"+n,false,n===pick.voice)):[];
+    options.push(...vs.map(v=>new Option(v.name,V.id(v),false,(!human||!!pick.device)&&v===best)));
+    $("name"+s).textContent=`${nameOf(code)} voice`;
+    $("voice"+s).replaceChildren(...(options.length?options:[new Option(V.missing(code)?"No voice on this device":"Device default","")]));
+    $("voice"+s).disabled=options.length<2;
+  }
+}
+function sample(s){
+  if(running)return;
+  const code=$("lang"+s).value;
+  V.unlock({audio:!!V.human.key});V.hush();
+  V.speak(V.sample(code),code,voiceFor(code)).then(humanNote);
+}
+for(const s of ["A","B"]){
+  $("play"+s).onclick=()=>sample(s);
+  $("voice"+s).onchange=()=>{
+    const code=$("lang"+s).value,v=$("voice"+s).value;
+    if(v.startsWith("human:"))keep(pickKey(code),v.slice(6));else{keep(pickKey(code),"device");V.remember(code,v)}
+    sample(s);
+  };
+}
+function humanNote(){
+  const h=V.human;
+  $("humanNote").textContent=!h.key?"":h.error||`On. ${h.used.toLocaleString()} of ${h.limit.toLocaleString()} characters used this month on this device.`;
+}
+$("keySave").onclick=async()=>{
+  const k=$("key").value.trim();if(!k)return;
+  V.human.key=k;$("key").value="";
+  for(const s of ["A","B"])if(load(pickKey($("lang"+s).value))==="device")keep(pickKey($("lang"+s).value),V.human.voice);
+  fillVoices();$("humanNote").textContent="Testing…";
+  V.unlock();V.hush();
+  const code=["langB","langA"].map(i=>$(i).value).find(V.human.ready)||"en-US";
+  const audio=await V.human.make(V.sample(code),code);
+  humanNote();
+  if(audio&&!running)V.speak(V.sample(code),code,{audio});
+};
+$("keyClear").onclick=()=>{V.human.key="";fillVoices();humanNote()};
+if("speechSynthesis" in window)speechSynthesis.addEventListener?.("voiceschanged",fillVoices);
+$("voices").ontoggle=fillVoices;
+fillVoices();humanNote();
+for(const s of ["A","B"])$("lang"+s).onchange=()=>{try{localStorage.setItem("ps-a",$("langA").value);localStorage.setItem("ps-b",$("langB").value)}catch{};fillVoices();if(running&&rec)listen()};
 }
 </script>
 </body>
