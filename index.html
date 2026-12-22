@@ -122,7 +122,9 @@ async function listen({now=false,primed=false}={}){
 
 async function translate(text,src,tgt){
   const c=x=>x.split("-")[0]==="zh"?"zh-CN":x.split("-")[0];
-  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+c(src)+"|"+c(tgt),{signal:AbortSignal.timeout(12000)});
+  // mtonly: translate the sentence itself. Without it MyMemory may answer with a similar sentence someone else once translated.
+  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&mtonly=1&langpair="+c(src)+"|"+c(tgt),{signal:AbortSignal.timeout(12000)});
+  if(r.status===429)throw Object.assign(new Error("The free translator's daily limit is used up on this internet connection. It resets within 24 hours."),{limit:true});
   if(!r.ok)throw new Error("translator error "+r.status);
   const d=await r.json();
   if(Number(d.responseStatus)!==200)throw new Error(d.responseDetails||"translator error");
@@ -137,11 +139,12 @@ async function turn(s,text){
   card.querySelector(".orig").textContent=(s==="A"?"You: ":"Them: ")+text;
   $("log").prepend(card);
   side=s;status("Translating…");
-  let out;
+  let out,limit=false;
   try{out=await translate(text,src,tgt)}
-  catch(e){card.querySelector(".tr").textContent="Translation failed: "+e.message+". Please say it again."}
+  catch(e){limit=!!e.limit;card.querySelector(".tr").textContent=limit?e.message:"Translation failed: "+e.message+". Please say it again."}
   if(out!==undefined)card.querySelector(".tr").textContent=out;
   if(me!==step)return;                       // someone tapped a side or Stop meanwhile
+  if(limit){running=false;show();status(card.querySelector(".tr").textContent,true);return}
   if(out===undefined){listen();return}
   status("Speaking…");
   const by=await V.speak(out,tgt,voiceFor(tgt));
