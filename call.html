@@ -3,49 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Free translated calls: send a link, talk, and each person hears their own language.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121019" media="(prefers-color-scheme: dark)">
 <title>Phone Scribe: free translated call</title>
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#eeeae4);--quiet:light-dark(#5f5a54,#a7a097);--line:light-dark(#cfcac3,#3a3530);--brick:#c8371e;--blue:light-dark(#1f4fa8,#7aa2ec);--ok:#2e7d32}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-main{max-width:640px;margin:0 auto;padding:16px}
-h1{font-size:30px;line-height:1.1;margin:8px 0 4px}
-.lead{color:var(--quiet);margin:0 0 16px;font-size:15px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;margin-bottom:12px}
-label{display:grid;gap:4px;font-size:14px;color:var(--quiet)}
-input,select{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:44px}
-button{font:inherit;font-weight:700;font-size:18px;min-height:56px;border-radius:12px;border:0;cursor:pointer;background:var(--ok);color:#fff;padding:0 16px}
-button.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
-button.end{background:var(--brick)}
-.row{display:flex;gap:8px}.row>*{flex:1}
-#link{font-size:14px;word-break:break-all;background:var(--bg);padding:8px;border-radius:8px}
-#status{font-weight:600;margin:4px 0 8px}#status.bad{color:var(--brick)}
-.live{min-height:1.5em;color:var(--quiet);font-style:italic}
-#log{display:flex;flex-direction:column;gap:8px}
-.turn{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--blue);border-radius:10px;padding:10px 12px}
-.turn.them{border-left-color:var(--brick)}
-.orig{color:var(--quiet);font-size:14px}.tr{font-size:19px;font-weight:600}
-#ptt{min-height:140px;font-size:24px;border-radius:20px;background:var(--blue);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#ptt.on{background:var(--brick)}
-.hide{display:none!important}
-small{display:block;color:var(--quiet);margin-top:20px;font-size:13px}
-</style>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<main>
-  <h1>Free translated call</h1>
-  <p class="lead">Start a call and send the link to the other person. They open it on their phone or computer, and you talk. Each of you hears the other in your own language. No accounts, no cost.</p>
+<header class="top">
+  <a class="brand" href="./"><img src="assets/icon.svg" alt=""><span>Phone Scribe</span></a>
+  <nav aria-label="Ways to talk"><a href="./">In person</a><a href="call.html" aria-current="page">Call</a></nav>
+</header>
+<main class="call">
+  <section class="intro">
+    <h1>Call someone who speaks another language</h1>
+    <p class="lead">Each of you hears the other in your own language. No accounts, no cost.</p>
+    <svg class="scene" viewBox="0 0 520 300" role="img" aria-label="Two phones on a call. One person says How was your trip, and the other hears it in Spanish.">
+      <g transform="rotate(-7 105 190)"><rect x="42" y="66" width="132" height="262" rx="24" fill="#17142b"/><rect x="50" y="74" width="116" height="246" rx="17" fill="#2a3ee0"/><rect x="88" y="82" width="40" height="9" rx="4.500" fill="#17142b"/><path stroke="#fff" stroke-width="7" stroke-linecap="round" d="M78 205v22M93 190v52M108 176v80M123 194v44M138 207v18"/></g>
+      <g transform="rotate(7 415 190)"><rect x="346" y="66" width="132" height="262" rx="24" fill="#17142b"/><rect x="354" y="74" width="116" height="246" rx="17" fill="#ff9a85"/><rect x="392" y="82" width="40" height="9" rx="4.500" fill="#17142b"/><path stroke="#17142b" stroke-width="7" stroke-linecap="round" d="M382 207v18M397 192v48M412 180v72M427 188v56M442 205v22"/></g>
+      <g font-family="Instrument Sans,system-ui,sans-serif" font-size="19" font-weight="600">
+      <path fill="#dfe3ff" d="M138 22h180a20 20 0 0 1 20 20v18a20 20 0 0 1-20 20H168l-24 20 2-20h-8a20 20 0 0 1-20-20V42a20 20 0 0 1 20-20z"/><text x="228" y="58" text-anchor="middle" fill="#17142b">How was your trip?</text>
+      <path fill="#ffd9d0" d="M200 118h172a20 20 0 0 1 20 20v18a20 20 0 0 1-20 20l2 20-24-20H200a20 20 0 0 1-20-20v-18a20 20 0 0 1 20-20z"/><text x="286" y="154" text-anchor="middle" fill="#17142b" lang="es">¿Qué tal tu viaje?</text></g>
+    </svg>
+  </section>
 
-  <div id="status"></div>
+  <div class="stage">
+  <div id="status" role="status"></div>
 
   <section class="panel" id="setup">
     <label>Your language<select id="lang"></select></label>
     <button id="start">Start a call</button>
     <button id="join" class="hide">Join the call</button>
+    <ol class="steps"><li>Pick your language and start the call.</li><li>Send the link to the other person.</li><li>They open it on a phone or computer, and you talk.</li></ol>
   </section>
 
   <section class="panel hide" id="invite">
-    <div>Send this link to the other person:</div>
+    <h2>Send this link to the other person</h2>
     <div id="link"></div>
     <div class="row"><button id="share">Share link</button><button id="copy" class="alt">Copy</button></div>
   </section>
@@ -54,12 +49,13 @@ small{display:block;color:var(--quiet);margin-top:20px;font-size:13px}
     <button id="ptt" class="hide" type="button">Hold to talk</button>
     <div class="live" id="live"></div>
     <button id="resume" class="hide">Tap to keep listening</button>
-    <form class="row" id="typed"><input id="msg" placeholder="Or type a message" autocomplete="off"><button type="submit" class="alt" style="flex:0 0 auto">Send</button></form>
+    <form class="row" id="typed"><input id="msg" aria-label="Type a message" placeholder="Or type a message" autocomplete="off"><button type="submit" class="alt send">Send</button></form>
     <button id="hang" class="end">Hang up</button>
   </section>
 
-  <div id="log"></div>
-  <small>How it works: your browser turns your speech into text, the free MyMemory service translates it (about 5,000 characters a day each), and the text goes straight to the other person's browser, which reads it aloud. You hear a computer voice, not their real voice. On phones, hold the blue button while you talk. Works best in Safari on iPhone and Chrome on Android, not inside WhatsApp or other apps.</small>
+  <div id="log" aria-live="polite"></div>
+  </div>
+  <small>How it works: your browser turns your speech into text, the free MyMemory service translates it (about 5,000 characters a day each), and the text goes straight to the other person's browser, which reads it aloud. You hear a computer voice, not their real voice. On phones, hold the round button while you talk. Works best in Safari on iPhone and Chrome on Android, not inside WhatsApp or other apps.</small>
 </main>
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script>
