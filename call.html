@@ -33,10 +33,24 @@
   <div id="status" role="status"></div>
 
   <section class="panel" id="setup">
-    <label>Your language<select id="lang"></select></label>
+    <div class="prefs" id="prefs">
+      <label>I speak<select id="lang"></select></label>
+      <label id="theirRow">They speak<select id="their"></select></label>
+      <label>Voice I hear<select id="voice"></select></label>
+      <button id="preview" class="alt" type="button">Play a sample</button>
+      <p id="voiceNote" class="hide"></p>
+      <details id="human"><summary>Human-sounding voices</summary>
+        <div class="prefs">
+          <p>Uses Google's most natural voices for both of you. It needs your own Google Cloud key, which is saved only on this device. The first 1 million characters each month are free, and this page stops at 900,000. Translations are sent to Google to be spoken.</p>
+          <label>Google key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <div class="row"><button id="keySave" type="button">Save and test</button><button id="keyClear" type="button" class="alt">Remove</button></div>
+          <p id="humanNote" role="status"></p>
+        </div>
+      </details>
+    </div>
     <button id="start">Start a call</button>
     <button id="join" class="hide">Join the call</button>
-    <ol class="steps"><li>Pick your language and start the call.</li><li>Send the link to the other person.</li><li>They open it on a phone or computer, and you talk.</li></ol>
+    <ol class="steps"><li>Pick both languages and start the call.</li><li>Send the link to the other person.</li><li>They open it on a phone or computer, and you talk.</li></ol>
   </section>
 
   <section class="panel hide" id="invite">
@@ -50,13 +64,15 @@
     <div class="live" id="live"></div>
     <button id="resume" class="hide">Tap to keep listening</button>
     <form class="row" id="typed"><input id="msg" aria-label="Type a message" placeholder="Or type a message" autocomplete="off"><button type="submit" class="alt send">Send</button></form>
+    <details id="options"><summary>Languages and voice</summary></details>
     <button id="hang" class="end">Hang up</button>
   </section>
 
   <div id="log" aria-live="polite"></div>
   </div>
-  <small>How it works: your browser turns your speech into text, the free MyMemory service translates it (about 5,000 characters a day each), and the text goes straight to the other person's browser, which reads it aloud. You hear a computer voice, not their real voice. On phones, hold the round button while you talk. Works best in Safari on iPhone and Chrome on Android, not inside WhatsApp or other apps.</small>
+  <small>How it works: your browser turns your speech into text, the free MyMemory service translates it (about 5,000 characters a day each), and the text goes straight to the other person's browser, which reads it aloud. You hear a generated voice, not their real voice. On phones, hold the round button while you talk. Works best in Safari on iPhone and Chrome on Android, not inside WhatsApp or other apps.</small>
 </main>
+<script src="assets/voice.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script>
 {
@@ -65,14 +81,27 @@ const $=id=>document.getElementById(id);
 const nameOf=c=>(LANGS.find(l=>l[0]===c)||[c,c])[1];
 const show=(id,on)=>$(id).classList.toggle("hide",!on);
 const status=(t,bad)=>{$("status").textContent=t;$("status").className=bad?"bad":""};
-$("lang").innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join("");
-try{$("lang").value=localStorage.getItem("ps-call-lang")||(LANGS.find(l=>l[0].startsWith(navigator.language.split("-")[0]))||["en-US"])[0]}catch{}
+const V=PhoneScribeVoice;
+const known=c=>LANGS.some(l=>l[0]===c);
+const base=c=>c.split("-")[0];
+$("lang").innerHTML=$("their").innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join("");
+const saved=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const keep=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+// The caller's link names the language they chose for the other person: #join-<call id>&lang=es-ES
+const invite=location.hash.match(/^#join-([a-z0-9-]+)(?:&lang=([a-z-]+))?/i)||[];
+const joinId=invite[1];
+{
+  const own=(LANGS.find(l=>l[0].startsWith(base(navigator.language)))||["en-US"])[0];
+  const mine=[invite[2],saved("ps-call-lang"),own].find(known);
+  $("lang").value=mine;
+  const theirs=saved("ps-call-their");
+  $("their").value=known(theirs)&&base(theirs)!==base(mine)?theirs:base(mine)==="en"?"es-ES":"en-US";
+}
 
 // Optional ?ps=host:port points at a different PeerJS signalling server (used for testing).
 const q=new URLSearchParams(location.search).get("ps");
 const peerOpts=q?{host:q.split(":")[0],port:Number(q.split(":")[1]),path:"/",secure:false}:{};
-const joinId=(location.hash.match(/^#join-([a-z0-9-]+)$/i)||[])[1];
-if(joinId){show("start",false);show("join",true);status("You've been invited to a translated call. Pick your language and tap Join.")}
+if(joinId){show("start",false);show("join",true);show("theirRow",false);show("human",false);status("You've been invited to a translated call. Check your language and tap Join.")}
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const UA=navigator.userAgent;
@@ -86,17 +115,19 @@ let peer=null,conn=null,myLang="",theirLang="",rec=null,listening=false,speaking
 
 // ---------- connection ----------
 function begin(asHost){
-  myLang=$("lang").value;try{localStorage.setItem("ps-call-lang",myLang)}catch{}
+  if(asHost&&base($("lang").value)===base($("their").value)){status("Both languages are the same, so nothing would be translated. Choose the language the other person speaks.",true);return}
+  myLang=$("lang").value;
+  if(asHost){keep("ps-call-lang",myLang);keep("ps-call-their",$("their").value)}
   if(MOBILE){show("ptt",!!SR)}else startListening(true);   // computers listen all the time; phones hold to talk
-  unlockVoice();
+  V.unlock();
   keepAwake();
-  show("setup",false);
+  show("setup",false);show("theirRow",true);$("options").append($("prefs"));
   status(asHost?"Creating your call…":"Connecting…");
   const id=asHost?"ps-"+crypto.randomUUID().slice(0,8):undefined;
   peer=asHost?new Peer(id,peerOpts):new Peer(peerOpts);
   peer.on("open",pid=>{
     if(asHost){
-      const link=location.origin+location.pathname+"#join-"+pid;
+      const link=location.origin+location.pathname+"#join-"+pid+"&lang="+$("their").value;
       $("link").textContent=link;show("invite",true);
       status("Waiting for the other person to open your link…");
     }else{
@@ -118,16 +149,79 @@ function attach(c){
 function onData(m){
   if(!m||typeof m!=="object")return;
   if(m.type==="hello"){
-    theirLang=String(m.lang||"");
+    if(!known(m.lang))return;
+    theirLang=$("their").value=m.lang;
     show("invite",false);show("talk",true);
-    status(`Connected. They speak ${nameOf(theirLang)}. Talk normally and pause after each sentence.`);
+    describeCall();
   }
+  // The other person corrected which language we speak.
+  if(m.type==="setlang"&&known(m.lang)){$("lang").value=m.lang;changeMyLang()}
   if(m.type==="say"&&typeof m.translation==="string"){
     addTurn("them",String(m.original||""),m.translation);
-    say(m.translation);
+    say(m.translation,known(m.lang)?m.lang:myLang,typeof m.audio==="string"?m.audio:null);
   }
   if(m.type==="bye"){status("The other person hung up.");stop()}
 }
+
+// ---------- languages and voice ----------
+function describeCall(){
+  if(base(myLang)===base(theirLang)){
+    $("options").open=true;
+    status(`You are both set to ${nameOf(myLang)}, so nothing is being translated. Change "I speak" or "They speak" below.`,true);
+  }else status(`Connected. You speak ${nameOf(myLang)} and they hear ${nameOf(theirLang)}. Pause after each sentence.`);
+}
+function changeMyLang(){
+  fillVoices();
+  if(!conn||!conn.open)return;
+  myLang=$("lang").value;
+  conn.send({type:"hello",lang:myLang});
+  if(listening)startListening();
+  if(theirLang)describeCall();
+}
+$("lang").onchange=changeMyLang;
+$("their").onchange=()=>{
+  if(!conn||!conn.open)return;
+  theirLang=$("their").value;
+  conn.send({type:"setlang",lang:theirLang});
+  describeCall();
+};
+function fillVoices(){
+  const code=$("lang").value,vs=V.list(code),human=V.human.ready(code),device=human&&saved("ps-hear")==="device";
+  const options=human?V.human.voices.map(([n,who])=>new Option(`${n} (human-sounding ${who})`,"human:"+n,false,!device&&n===V.human.voice)):[];
+  const chosen=!human||device?V.best(code):null;
+  options.push(...vs.map(v=>new Option(v.name,V.id(v),false,v===chosen)));
+  $("voice").replaceChildren(...(options.length?options:[new Option("Device default","")]));
+  $("voice").disabled=options.length<2;
+  show("voiceNote",V.missing(code)&&!human);
+  $("voiceNote").textContent=`This device has no ${nameOf(code)} voice, so speech may be silent or sound wrong. You can still read each translation.`;
+}
+// Picking a human-sounding voice also sets the one the other person hears.
+$("voice").onchange=()=>{
+  const v=$("voice").value,h=v.startsWith("human:");
+  keep("ps-hear",h?"human":"device");
+  if(h)V.human.voice=v.slice(6);else V.remember($("lang").value,v);
+  preview();
+};
+$("preview").onclick=preview;
+function preview(){V.unlock();hush();return say(V.sample($("lang").value),$("lang").value)}
+if("speechSynthesis" in window)speechSynthesis.addEventListener?.("voiceschanged",fillVoices);
+function humanNote(){
+  const h=V.human;
+  $("humanNote").textContent=!h.key?"":h.error||`On. ${h.used.toLocaleString()} of ${h.limit.toLocaleString()} characters used this month on this device.`;
+}
+$("keySave").onclick=async()=>{
+  const k=$("key").value.trim();if(!k)return;
+  V.human.key=k;$("key").value="";keep("ps-hear","human");
+  fillVoices();$("humanNote").textContent="Testing…";
+  V.unlock();hush();
+  const code=V.human.ready($("lang").value)?$("lang").value:"en-US";
+  const audio=await V.human.make(V.sample(code),code);
+  humanNote();
+  if(audio)say(V.sample(code),code,audio);
+};
+$("keyClear").onclick=()=>{V.human.key="";fillVoices();humanNote()};
+humanNote();
+fillVoices();
 
 $("start").onclick=()=>begin(true);
 $("join").onclick=()=>begin(false);
@@ -136,9 +230,10 @@ $("copy").onclick=copy;
 async function copy(){try{await navigator.clipboard.writeText($("link").textContent);status("Link copied. Send it to the other person.")}catch{status("Select the link above and copy it.")}}
 $("hang").onclick=()=>{try{conn&&conn.send({type:"bye"})}catch{};setTimeout(stop,200)};
 function stop(){
-  listening=false;try{rec&&rec.abort()}catch{};speechSynthesis.cancel();
+  listening=false;try{rec&&rec.abort()}catch{};hush();
   try{conn&&conn.close()}catch{};try{peer&&peer.destroy()}catch{};conn=null;peer=null;
   pttStop();try{wake&&wake.release()}catch{};wake=null;
+  theirLang="";$("setup").prepend($("prefs"));$("options").open=false;
   show("talk",false);show("invite",false);show("setup",true);show("join",false);show("start",true);
   history.replaceState(null,"",location.pathname+location.search);
 }
@@ -183,13 +278,20 @@ function flush(){
 }
 $("typed").onsubmit=e=>{e.preventDefault();const t=$("msg").value.trim();$("msg").value="";if(t)send(t)};
 
+let outbox=Promise.resolve();   // phrases go out in the order they were spoken
 async function send(text){
   const card=addTurn("me",text,"…");
   if(!conn||!conn.open||!theirLang){card.querySelector(".tr").textContent="(not connected yet, not sent)";return}
   try{
-    const out=theirLang.split("-")[0]===myLang.split("-")[0]?text:await translate(text,myLang,theirLang);
+    const from=myLang,to=theirLang;
+    const out=base(from)===base(to)?text:await translate(text,from,to);
     card.querySelector(".tr").textContent=out;
-    conn.send({type:"say",original:text,translation:out});
+    const audio=V.human.make(out,to),call=conn;
+    outbox=outbox.then(async()=>{
+      const mp3=await audio;
+      if(call.open)call.send({type:"say",original:text,translation:out,lang:to,...(mp3&&{audio:mp3})});
+      humanNote();
+    }).catch(()=>{});
   }catch(e){card.querySelector(".tr").textContent="Translation failed: "+e.message}
 }
 
@@ -217,7 +319,7 @@ function joinResults(texts){
 function pttStart(e){
   if(e){e.preventDefault();try{e.target.setPointerCapture(e.pointerId)}catch{}}
   if(!SR||pttActive)return;
-  speechSynthesis.cancel();speaking=false;
+  hush();
   pttActive=true;pttTexts=[];
   $("ptt").classList.add("on");$("ptt").textContent="Listening… let go to send";
   const r=new SR();pttRec=r;
@@ -243,23 +345,15 @@ async function keepAwake(){try{wake=await navigator.wakeLock.request("screen")}c
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&wake&&peer)keepAwake()});
 
 // ---------- speaking ----------
-let voiceReady=false;
-function unlockVoice(){if(voiceReady||!("speechSynthesis" in window))return;voiceReady=true;try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;speechSynthesis.speak(u)}catch{}}
-function voiceFor(code){
-  const base=code.split("-")[0];
-  const score=v=>(/natural|neural|online|premium|enhanced|siri/i.test(v.name)?6:0)+(/google/i.test(v.name)?4:0)+(v.lang.replace("_","-")===code?1:0);
-  return speechSynthesis.getVoices().filter(v=>v.lang.replace("_","-").split("-")[0]===base).sort((a,b)=>score(b)-score(a))[0];
+let pending=0;
+async function say(text,lang,audio){
+  if(!text)return;
+  pending++;speaking=true;buf=[];clearTimeout(timer);$("live").textContent="";
+  await V.speak(text,lang,{audio,device:saved("ps-hear")==="device"});
+  if(!--pending){speaking=false;quietUntil=performance.now()+700}
+  humanNote();
 }
-function say(text){
-  if(!("speechSynthesis" in window)||!text)return;
-  speaking=true;buf=[];clearTimeout(timer);$("live").textContent="";
-  const u=new SpeechSynthesisUtterance(text);u.lang=myLang;const v=voiceFor(myLang);if(v)u.voice=v;
-  const done=()=>{speaking=false;quietUntil=performance.now()+700};
-  u.onend=u.onerror=done;
-  setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},Math.max(5000,text.length*130));
-  speechSynthesis.speak(u);
-}
-if("speechSynthesis" in window)speechSynthesis.getVoices();
+function hush(){V.hush()}
 
 function addTurn(who,orig,tr){
   const el=document.createElement("div");el.className="turn "+who;

@@ -69,6 +69,10 @@ button.end{background:transparent;color:var(--bad);border:1.5px solid currentCol
 .scene{display:block;width:100%;height:auto;max-width:520px;margin:20px auto 0}
 .panel{display:grid;gap:14px;background:var(--soft);border-radius:28px;padding:clamp(18px,3vw,28px)}
 label{display:grid;gap:6px;font-weight:600}
+.prefs{display:grid;gap:14px}
+.prefs p{margin:0;color:var(--quiet);font-size:15px}
+summary{font-weight:600;min-height:44px;align-content:center;cursor:pointer}
+details .prefs{padding-top:8px}
 .steps{margin:0;padding-left:1.3em;color:var(--quiet);display:grid;gap:4px}
 .steps li::marker{font-weight:700;color:var(--ink)}
 .row{display:flex;gap:10px}.row>*{flex:1}
