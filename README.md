@@ -2,7 +2,7 @@
 
 Live AI translation for conversations, in these parts:
 
-- **`index.html`**: the in-person translator for iPhone (Safari), served by GitHub Pages at https://panman93.github.io/phone-scribe/. The two sides take turns, and each language has its own voice under Voices.
+- **`index.html`**: the in-person translator for iPhone (Safari), served by GitHub Pages at https://panman93.github.io/phone-scribe/. One Start/Stop button. With a free Gemini key saved in the browser (Natural conversation), `assets/flow.js` keeps the mic open and Gemini Live Translate works out who is speaking. Without a key, the phone's own speech recognition listens for each language in turn.
 - **`call.html`**: the free translated call. You share a link, the other person opens it, and the two browsers connect directly (PeerJS). The caller picks both languages, and either person can change them during the call. Each side recognises its own speech, translates it with MyMemory, and the other side reads it aloud. No accounts or costs.
 - **`assets/`**: the shared look of both pages (`site.css`), the voice picker (`voice.js`, which skips the robotic voices some phones list and can use Google Chirp 3 HD voices with a key saved in the browser), the icon, and the Instrument Sans font (SIL Open Font License).
 - **`server/`**: the call server. It rings your phone, then the other person's, through Twilio, and translates the call live both ways. Its page ("Call someone") is served by the server itself.
