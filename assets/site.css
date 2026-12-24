@@ -56,17 +56,14 @@ button.end{background:transparent;color:var(--bad);border:1.5px solid currentCol
 .side.a{background:var(--you);color:var(--on-you)}
 .side.b{background:var(--them);color:var(--on-them)}
 .side select{border-color:transparent}
-.talk{flex:1;min-height:clamp(96px,16vw,170px);padding:0 10px;background:transparent;color:inherit;border:2px solid currentColor;border-radius:22px;font-size:clamp(18px,2.4vw,24px)}
-.a .talk.on{background:#fff;color:var(--you);border-color:#fff}
-.b .talk.on{background:var(--on-them);color:#fff;border-color:var(--on-them)}
-.talk.on{animation:pulse 1.6s ease-in-out infinite}
 .side :focus-visible{outline-color:currentColor}
 .go{display:block;position:relative;width:112px;height:112px;margin:-56px auto 8px;border-radius:50%;padding:0;background:var(--ink);color:var(--bg);border:8px solid var(--bg);font-size:21px}
-@keyframes pulse{50%{box-shadow:0 0 0 8px rgb(255 255 255/.35)}}
 
-#voices{margin-top:24px}
-#voices fieldset{border:0;margin:0;padding:0}
-#voices fieldset:disabled{opacity:.55}
+.person .panel{margin-top:24px}
+.person fieldset{border:0;margin:0;padding:0}
+.person fieldset:disabled{opacity:.55}
+[hidden]{display:none!important}
+.prefs a{color:var(--link)}
 .pick{display:grid;gap:10px;align-content:start}
 @media(min-width:620px){#pickers{grid-template-columns:1fr 1fr}}
 
@@ -104,4 +101,3 @@ body:has(#setup.hide) .brand{pointer-events:none}
   .person{padding-top:20px}
 }
 @media(max-width:360px){.top nav a{padding:0 11px}.brand span{display:none}.side h2{font-size:17px}.side{padding-inline:14px}}
-@media(prefers-reduced-motion:reduce){.talk.on{animation:none}}
