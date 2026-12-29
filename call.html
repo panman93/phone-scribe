@@ -73,6 +73,7 @@
   <small>How it works: your browser turns your speech into text, the free MyMemory service translates it (about 5,000 characters a day each), and the text goes straight to the other person's browser, which reads it aloud. You hear a generated voice, not their real voice. On phones, hold the round button while you talk. Works best in Safari on iPhone and Chrome on Android, not inside WhatsApp or other apps.</small>
 </main>
 <script src="assets/voice.js"></script>
+<script src="assets/translate.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script>
 {
@@ -101,7 +102,10 @@ const joinId=invite[1];
 // Optional ?ps=host:port points at a different PeerJS signalling server (used for testing).
 const q=new URLSearchParams(location.search).get("ps");
 const peerOpts=q?{host:q.split(":")[0],port:Number(q.split(":")[1]),path:"/",secure:false}:{};
-if(joinId){show("start",false);show("join",true);show("theirRow",false);show("human",false);status("You've been invited to a translated call. Check your language and tap Join.")}
+function offerJoin(on){show("start",!on);show("join",on);show("theirRow",!on);if(on)show("human",false)}
+// Opening another invite link in this tab changes only the end of the address, which doesn't reload the page by itself.
+addEventListener("hashchange",()=>{if(!peer&&location.hash.startsWith("#join-"))location.reload()});
+if(joinId){offerJoin(true);status("You've been invited to a translated call. Check your language and tap Join.")}
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const UA=navigator.userAgent;
@@ -111,45 +115,77 @@ const NO_MIC_HELP=/iPhone|iPad|iPod|Macintosh/.test(UA)
   ?"This browser can't use the microphone. If you opened the link from WhatsApp, Messages or another app, tap the Share or ⋯ button and choose Open in Safari. You can still type messages."
   :"This browser can't use the microphone. If you opened the link from WhatsApp or another app, tap ⋮ and choose Open in Chrome. You can still type messages.";
 if(!SR)status(NO_MIC_HELP,true);
+const NO_LIBRARY="Couldn't load the calling library. Check your internet connection and reload.";
 let peer=null,conn=null,myLang="",theirLang="",rec=null,listening=false,speaking=false,quietUntil=0,buf=[],timer=null;
+let hosting=false,retries=0,giveUp=null,micProblem=false;
 
 // ---------- connection ----------
 function begin(asHost){
   if(asHost&&base($("lang").value)===base($("their").value)){status("Both languages are the same, so nothing would be translated. Choose the language the other person speaks.",true);return}
-  myLang=$("lang").value;
+  if(typeof Peer==="undefined"){status(NO_LIBRARY,true);return}
+  myLang=$("lang").value;hosting=asHost;retries=0;
   if(asHost){keep("ps-call-lang",myLang);keep("ps-call-their",$("their").value)}
-  if(MOBILE){show("ptt",!!SR)}else startListening(true);   // computers listen all the time; phones hold to talk
+  if(MOBILE){show("ptt",!!SR)}else startListening();   // computers listen all the time; phones hold to talk
   V.unlock();
   keepAwake();
   show("setup",false);show("theirRow",true);$("options").append($("prefs"));
   status(asHost?"Creating your call…":"Connecting…");
   const id=asHost?"ps-"+crypto.randomUUID().slice(0,8):undefined;
-  peer=asHost?new Peer(id,peerOpts):new Peer(peerOpts);
-  peer.on("open",pid=>{
+  const p=peer=asHost?new Peer(id,peerOpts):new Peer(peerOpts);
+  if(!asHost)giveUp=setTimeout(()=>{if(peer===p&&!theirLang)end("Couldn't connect to the other person. Make sure their page is open, then tap Join to try again.",{bad:true,rejoin:true})},25000);
+  p.on("open",pid=>{
+    retries=0;
+    if(peer!==p||conn)return;                // also fires when the calling service comes back during a call
     if(asHost){
       const link=location.origin+location.pathname+"#join-"+pid+"&lang="+$("their").value;
       $("link").textContent=link;show("invite",true);
-      status("Waiting for the other person to open your link…");
+      status("Waiting for the other person to open your link…"+(micProblem?" Your microphone is blocked. Allow it for this site and reload before you send the link, or type your messages.":""),micProblem);
     }else{
-      attach(peer.connect(joinId,{reliable:true}));
+      attach(p.connect(joinId,{reliable:true}));
     }
   });
-  peer.on("connection",c=>{if(conn){c.close();return}attach(c)});
-  peer.on("error",e=>status(e.type==="peer-unavailable"?"That call has ended or the link is wrong. Ask for a new link.":"Connection problem: "+(e.type||e.message),true));
-  peer.on("disconnected",()=>{if(peer&&!peer.destroyed)peer.reconnect()});
+  p.on("connection",c=>{
+    // Someone coming back after their connection dropped replaces the old one; anyone else is turned away.
+    if(conn&&conn.open&&/^(connected|completed)$/.test(conn.peerConnection?.iceConnectionState)){c.on("open",()=>c.close());return}
+    const old=conn;conn=null;theirLang="";try{old&&old.close()}catch{}
+    attach(c);
+  });
+  p.on("error",e=>{
+    if(peer!==p)return;
+    if(e.type==="peer-unavailable")end("That call has ended or the link is wrong. Make sure the other person's page is open and tap Join, or ask for a new link.",{bad:true,rejoin:true});
+    else if(p.destroyed)end(UNREACHABLE,{bad:true,rejoin:!asHost});
+    // Otherwise only the calling service dropped, which "disconnected" handles. A call under way doesn't need it.
+  });
+  p.on("disconnected",()=>{
+    if(peer!==p||p.destroyed)return;
+    if(!conn&&retries>=4){end(UNREACHABLE,{bad:true,rejoin:!asHost});return}
+    setTimeout(()=>reconnect(p),Math.min(1000*2**retries++,15000));
+  });
 }
+const UNREACHABLE="Couldn't reach the calling service. Check your internet connection and try again.";
+// A phone cuts the page off while you are in another app, for example to send the link, so also try again on return.
+function reconnect(p){if(peer===p&&document.visibilityState==="visible"&&p.disconnected&&!p.destroyed)try{p.reconnect()}catch{}}
+document.addEventListener("visibilitychange",()=>{if(peer){retries=0;reconnect(peer)}});
 
 function attach(c){
   conn=c;
   c.on("open",()=>c.send({type:"hello",lang:myLang}));
-  c.on("data",onData);
-  c.on("close",()=>{if(conn===c){status("The other person hung up.");stop()}});
+  c.on("data",m=>{if(conn===c)onData(m)});
+  c.on("close",()=>{
+    if(conn!==c)return;
+    if(!hosting){end("The connection to the other person dropped. Tap Join to go back to the call.",{bad:true,rejoin:true});return}
+    // Keep the call open, so the same link still works.
+    conn=null;theirLang="";stopListening();hush();
+    show("talk",false);show("invite",true);
+    status("The other person's connection dropped. They can open the same link to come back.",true);
+  });
 }
 
 function onData(m){
   if(!m||typeof m!=="object")return;
   if(m.type==="hello"){
     if(!known(m.lang))return;
+    if(!theirLang&&!MOBILE&&SR&&!listening&&!micProblem)startListening();   // they came back
     theirLang=$("their").value=m.lang;
     show("invite",false);show("talk",true);
     describeCall();
@@ -160,7 +196,7 @@ function onData(m){
     addTurn("them",String(m.original||""),m.translation);
     say(m.translation,known(m.lang)?m.lang:myLang,typeof m.audio==="string"?m.audio:null);
   }
-  if(m.type==="bye"){status("The other person hung up.");stop()}
+  if(m.type==="bye"){end("The other person hung up.")}
 }
 
 // ---------- languages and voice ----------
@@ -168,7 +204,7 @@ function describeCall(){
   if(base(myLang)===base(theirLang)){
     $("options").open=true;
     status(`You are both set to ${nameOf(myLang)}, so nothing is being translated. Change "I speak" or "They speak" below.`,true);
-  }else status(`Connected. You speak ${nameOf(myLang)} and they hear ${nameOf(theirLang)}. Pause after each sentence.`);
+  }else status(`Connected. You speak ${nameOf(myLang)} and they hear ${nameOf(theirLang)}. ${micProblem?"Your microphone is blocked, so type your messages, or allow it and tap the button below.":MOBILE?"Hold the button while you talk.":"Pause after each sentence."}`,micProblem);
 }
 function changeMyLang(){
   fillVoices();
@@ -228,48 +264,69 @@ $("join").onclick=()=>begin(false);
 $("share").onclick=async()=>{const url=$("link").textContent;try{await navigator.share({title:"Translated call",text:"Join my translated call:",url})}catch{copy()}};
 $("copy").onclick=copy;
 async function copy(){try{await navigator.clipboard.writeText($("link").textContent);status("Link copied. Send it to the other person.")}catch{status("Select the link above and copy it.")}}
-$("hang").onclick=()=>{try{conn&&conn.send({type:"bye"})}catch{};setTimeout(stop,200)};
-function stop(){
-  listening=false;try{rec&&rec.abort()}catch{};hush();
-  try{conn&&conn.close()}catch{};try{peer&&peer.destroy()}catch{};conn=null;peer=null;
-  pttStop();try{wake&&wake.release()}catch{};wake=null;
-  theirLang="";$("setup").prepend($("prefs"));$("options").open=false;
-  show("talk",false);show("invite",false);show("setup",true);show("join",false);show("start",true);
-  history.replaceState(null,"",location.pathname+location.search);
+$("hang").onclick=()=>{
+  try{conn&&conn.send({type:"bye"})}catch{}
+  const c=conn,p=peer;conn=peer=null;         // let the goodbye go out before closing
+  setTimeout(()=>{try{c&&c.close()}catch{}try{p&&p.destroy()}catch{}},300);
+  end("Call ended.");
+};
+// rejoin: leave the Join button, for someone who was invited and can try the same link again.
+function end(message,{bad=false,rejoin=false}={}){
+  const c=conn,p=peer;conn=peer=null;theirLang="";clearTimeout(giveUp);
+  stopListening();micProblem=false;hush();pttCancel();
+  try{c&&c.close()}catch{}try{p&&p.destroy()}catch{}
+  try{wake&&wake.release()}catch{}wake=null;
+  $("setup").prepend($("prefs"));$("options").open=false;
+  show("talk",false);show("invite",false);show("resume",false);show("setup",true);offerJoin(rejoin);
+  if(!rejoin){show("human",true);history.replaceState(null,"",location.pathname+location.search)}
+  status(message,bad);
 }
 
 // ---------- listening ----------
-function startListening(fromTap){
+function stopListening(){
+  const r=rec;listening=false;rec=null;recRunning=false;
+  clearTimeout(timer);buf=[];$("live").textContent="";
+  try{r&&r.abort()}catch{}
+}
+function startListening(){
   if(!SR){status(NO_MIC_HELP,true);return}
-  try{if(rec){rec.onend=null;rec.abort()}}catch{}
-  rec=new SR();rec.lang=myLang;rec.continuous=!ANDROID;rec.interimResults=true;
-  rec.onresult=e=>{
-    if(speaking||performance.now()<quietUntil)return;
+  stopListening();
+  const r=rec=new SR();r.lang=myLang;r.continuous=!ANDROID;r.interimResults=true;
+  let began=performance.now();
+  r.onresult=e=>{
+    if(rec!==r||speaking||performance.now()<quietUntil)return;
     let interim="";
     for(let i=e.resultIndex;i<e.results.length;i++){
-      const r=e.results[i];
-      if(r.isFinal){if(r[0].transcript.trim())buf.push(r[0].transcript.trim())}else interim+=r[0].transcript;
+      const x=e.results[i];
+      if(x.isFinal){if(x[0].transcript.trim())buf.push(x[0].transcript.trim())}else interim+=x[0].transcript;
     }
     $("live").textContent=[...buf,interim].join(" ");
     clearTimeout(timer);timer=setTimeout(flush,interim?1600:900);
   };
-  rec.onerror=e=>{
-    if(e.error==="no-speech"||e.error==="aborted")return;
-    if(fromTap&&(e.error==="not-allowed"||e.error==="service-not-allowed"))status(`Microphone blocked ("${e.error}"). Allow the microphone for this site, then reload. You can still type messages.`,true);
+  r.onerror=e=>{
+    if(rec!==r||!/^(not-allowed|service-not-allowed|audio-capture)$/.test(e.error))return;
+    // Trying again by itself would fail the same way, over and over.
+    listening=false;micProblem=true;needTap();
+    if(theirLang)describeCall();
+    else status(`Microphone problem ("${e.error}"). Allow the microphone for this site, then reload. You can still type messages once the call connects.`,true);
   };
-  rec.onend=()=>{
+  r.onstart=()=>{if(rec!==r)return;recRunning=true;began=performance.now();show("resume",false);if(micProblem){micProblem=false;if(theirLang)describeCall()}};
+  r.onend=()=>{
+    if(rec!==r)return;
+    recRunning=false;
     if(!listening)return;
-    try{rec.start()}catch{needTap()}
-    setTimeout(()=>{if(listening&&rec&&!recRunning)needTap()},1500);
+    setTimeout(()=>{
+      if(rec!==r||!listening)return;
+      try{r.start()}catch{needTap();return}
+      setTimeout(()=>{if(rec===r&&listening&&!recRunning)needTap()},1500);
+    },performance.now()-began<1000?1000:0);
   };
-  rec.onstart=()=>{recRunning=true;show("resume",false)};
-  rec.addEventListener("end",()=>{recRunning=false});
   listening=true;
-  try{rec.start()}catch(e){status("Couldn't start the microphone: "+(e.name||e),true)}
+  try{r.start()}catch(e){status("Couldn't start the microphone: "+(e.name||e),true)}
 }
 let recRunning=false;
 function needTap(){show("resume",true)}
-$("resume").onclick=()=>{show("resume",false);startListening(true)};
+$("resume").onclick=()=>{show("resume",false);startListening()};
 
 function flush(){
   clearTimeout(timer);
@@ -284,7 +341,7 @@ async function send(text){
   if(!conn||!conn.open||!theirLang){card.querySelector(".tr").textContent="(not connected yet, not sent)";return}
   try{
     const from=myLang,to=theirLang;
-    const out=base(from)===base(to)?text:await translate(text,from,to);
+    const out=base(from)===base(to)?text:await phoneScribeTranslate(text,from,to);
     card.querySelector(".tr").textContent=out;
     const audio=V.human.make(out,to),call=conn;
     outbox=outbox.then(async()=>{
@@ -295,21 +352,10 @@ async function send(text){
   }catch(e){card.querySelector(".tr").textContent="Translation failed: "+e.message}
 }
 
-async function translate(text,src,tgt){
-  const c=x=>x.startsWith("zh")?"zh-CN":x.split("-")[0];
-  // mtonly: translate the sentence itself. Without it MyMemory may answer with a similar sentence someone else once translated.
-  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&mtonly=1&langpair="+c(src)+"|"+c(tgt));
-  if(r.status===429)throw Object.assign(new Error("The free translator's daily limit is used up on this internet connection. It resets within 24 hours."),{limit:true});
-  if(!r.ok)throw new Error("translator error "+r.status);
-  const d=await r.json();
-  if(Number(d.responseStatus)!==200)throw new Error(d.responseDetails||"translator error");
-  const t=document.createElement("textarea");t.innerHTML=d.responseData.translatedText;return t.value;
-}
-
 // ---------- hold to talk (phones) ----------
 // Phones only let a page turn the mic on from a touch, and play voices quietly while the mic is on,
 // so on phones the mic runs only while the button is held.
-let pttRec=null,pttTexts=[],pttActive=false;
+let ptt=null;   // the current hold: {held, parts, texts, rec, since}
 function joinResults(texts){
   const parts=texts.map(t=>t.trim()).filter(Boolean);
   if(!parts.length)return "";
@@ -320,37 +366,67 @@ function joinResults(texts){
 }
 function pttStart(e){
   if(e){e.preventDefault();try{e.target.setPointerCapture(e.pointerId)}catch{}}
-  if(!SR||pttActive)return;
+  if(!SR||ptt?.held)return;
+  if(ptt)pttFinish(ptt);                       // pressed again before the last message went out
   hush();
-  pttActive=true;pttTexts=[];
+  const p=ptt={held:true,parts:[],texts:[],rec:null,since:performance.now()};
   $("ptt").classList.add("on");$("ptt").textContent="Listening… let go to send";
-  const r=new SR();pttRec=r;
-  r.lang=myLang;r.continuous=true;r.interimResults=true;
-  r.onresult=ev=>{for(let i=0;i<ev.results.length;i++)pttTexts[i]=ev.results[i][0].transcript;$("live").textContent=joinResults(pttTexts)};
-  r.onerror=ev=>{if(ev.error==="not-allowed"||ev.error==="service-not-allowed")status(`Microphone blocked ("${ev.error}"). Allow the microphone for this site in your browser settings, then reload. You can still type messages.`,true)};
-  r.onend=()=>{if(pttRec!==r)return;pttRec=null;const t=joinResults(pttTexts);pttTexts=[];$("live").textContent="";if(t)send(t)};
-  try{r.start()}catch(err){pttActive=false;status("Couldn't start the microphone: "+(err.name||err),true)}
+  pttListen(p);
 }
-function pttStop(){
-  if(!pttActive)return;
-  pttActive=false;
-  $("ptt").classList.remove("on");$("ptt").textContent="Hold to talk";
-  const r=pttRec;if(r)setTimeout(()=>{try{r.stop()}catch{}},350);   // a short tail so the last word isn't cut off
+const pttText=p=>[...p.parts,joinResults(p.texts)].filter(Boolean).join(" ");
+function pttListen(p){
+  const r=p.rec=new SR(),began=performance.now();
+  r.lang=myLang;r.continuous=true;r.interimResults=true;
+  r.onresult=ev=>{if(p.rec!==r)return;for(let i=0;i<ev.results.length;i++)p.texts[i]=ev.results[i][0].transcript;$("live").textContent=pttText(p)};
+  r.onerror=ev=>{
+    if(p.rec!==r||ev.error==="no-speech"||ev.error==="aborted")return;
+    p.failed=true;
+    status(/not-allowed/.test(ev.error)?`Microphone blocked ("${ev.error}"). Allow the microphone for this site in your browser settings, then reload. You can still type messages.`
+      :ev.error==="network"?"Speech recognition needs an internet connection. You can still type messages."
+      :`Microphone problem ("${ev.error}"). You can still type messages.`,true);
+  };
+  r.onend=()=>{
+    if(p.rec!==r)return;
+    const heard=joinResults(p.texts);
+    // The phone may stop listening at a pause. Go on while the button is held.
+    if(p.held&&!p.failed&&(heard||performance.now()-began>1000)){
+      if(heard)p.parts.push(heard);
+      p.texts=[];pttListen(p);
+    }else pttFinish(p);
+  };
+  try{r.start()}catch(err){if(!pttText(p)){p.failed=true;status("Couldn't start the microphone: "+(err.name||err),true)}pttFinish(p)}
+}
+function pttRelease(){
+  const p=ptt;if(!p?.held)return;
+  p.held=false;pttLabel();
+  // A short tail so the last word isn't cut off. iPhones don't always report the end, so don't wait for it forever.
+  setTimeout(()=>{try{p.rec&&p.rec.stop()}catch{}setTimeout(()=>pttFinish(p),1500)},350);
+}
+function pttLabel(){$("ptt").classList.remove("on");$("ptt").textContent="Hold to talk"}
+function pttCancel(){const p=ptt;ptt=null;pttLabel();if(!p)return;const r=p.rec;p.held=false;p.rec=null;p.over=true;try{r&&r.abort()}catch{}}
+function pttFinish(p){
+  if(p.over)return;
+  const text=pttText(p),silent=!text&&!p.failed&&performance.now()-p.since>1500;
+  if(ptt===p)pttCancel();
+  $("live").textContent="";
+  if(text)send(text);
+  else if(silent)status("No words were heard. Hold the button and try again."+(/iPhone|iPad|iPod|Macintosh/.test(UA)?" If it keeps happening, close Safari completely (swipe it away) and open the link again.":""),true);
 }
 $("ptt").addEventListener("pointerdown",pttStart);
-for(const ev of ["pointerup","pointercancel","lostpointercapture"])$("ptt").addEventListener(ev,pttStop);
+for(const ev of ["pointerup","pointercancel","lostpointercapture"])$("ptt").addEventListener(ev,pttRelease);
 $("ptt").addEventListener("contextmenu",e=>e.preventDefault());
 
 // Keep the phone screen on during the call.
 let wake=null;
 async function keepAwake(){try{wake=await navigator.wakeLock.request("screen")}catch{}}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&wake&&peer)keepAwake()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&peer)keepAwake()});
 
 // ---------- speaking ----------
 let pending=0;
 async function say(text,lang,audio){
   if(!text)return;
-  pending++;speaking=true;buf=[];clearTimeout(timer);$("live").textContent="";
+  flush();                                     // send what was already heard before the voice starts
+  pending++;speaking=true;$("live").textContent="";
   await V.speak(text,lang,{audio,device:saved("ps-hear")==="device"});
   if(!--pending){speaking=false;quietUntil=performance.now()+700}
   humanNote();
@@ -364,7 +440,7 @@ function addTurn(who,orig,tr){
   el.querySelector(".tr").textContent=tr;
   $("log").prepend(el);return el;
 }
-if(typeof Peer==="undefined")status("Couldn't load the calling library. Check your internet connection and reload.",true);
+if(typeof Peer==="undefined")status(NO_LIBRARY,true);
 }
 </script>
 </body>

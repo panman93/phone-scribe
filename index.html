@@ -61,6 +61,7 @@
   <small>With natural conversation on, the sound goes to Google, which translates and speaks it. With it off, speech recognition and voices come from your phone, unless you add Google's human-sounding voices, and the words go to the free MyMemory service (about 5,000 characters a day) to be translated. Test version.</small>
 </main>
 <script src="assets/voice.js"></script>
+<script src="assets/translate.js"></script>
 <script src="assets/flow.js"></script>
 <script>
 {
@@ -123,7 +124,7 @@ async function listen({now=false,primed=false}={}){
     if(e.error==="no-speech"||e.error==="aborted")return;
     failed=true;clearTimeout(swap);clearTimeout(pause);
     if(!now&&(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="audio-capture")){needTap();return}
-    running=false;direct=true;show();
+    running=false;direct=true;show();letSleep();
     const help={"not-allowed":"Safari isn't allowed to use the microphone or speech recognition for this site. Tap aA in the address bar > Website Settings > Microphone > Allow, then reload.","service-not-allowed":"Speech recognition is turned off. Turn on Settings > Siri > Talk & Type to Siri (or Siri & Dictation) and Settings > General > Keyboard > Enable Dictation, then reload.","audio-capture":"Another app is using the microphone. Close it and try again.","network":"Speech recognition needs an internet connection."}[e.error]||"";
     status(`Microphone error "${e.error}". ${help}`,true);
   };
@@ -138,7 +139,7 @@ async function listen({now=false,primed=false}={}){
   try{r.start()}catch(err){
     rec=null;
     if(!now){needTap();return}
-    running=false;show();status(`Couldn't start the microphone: ${err.name||err}. Reload and tap Start.`,true);return;
+    running=false;show();letSleep();status(`Couldn't start the microphone: ${err.name||err}. Reload and tap Start.`,true);return;
   }
   direct=false;
   status(`Listening for ${nameOf($("lang"+side).value)}… Pause to hear the translation.`);
@@ -149,17 +150,6 @@ async function listen({now=false,primed=false}={}){
 function pass(){
   side=other(side);
   if(++quiet>=(APPLE_TOUCH?8:40)){quiet=0;step++;closeMic();needTap()}else listen();
-}
-
-async function translate(text,src,tgt){
-  const c=x=>x.split("-")[0]==="zh"?"zh-CN":x.split("-")[0];
-  // mtonly: translate the sentence itself. Without it MyMemory may answer with a similar sentence someone else once translated.
-  const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&mtonly=1&langpair="+c(src)+"|"+c(tgt),{signal:AbortSignal.timeout(12000)});
-  if(r.status===429)throw Object.assign(new Error("The free translator's daily limit is used up on this internet connection. It resets within 24 hours."),{limit:true});
-  if(!r.ok)throw new Error("translator error "+r.status);
-  const d=await r.json();
-  if(Number(d.responseStatus)!==200)throw new Error(d.responseDetails||"translator error");
-  const tmp=document.createElement("textarea");tmp.innerHTML=d.responseData.translatedText;return tmp.value;
 }
 
 // Translate what has been heard so far without waiting for the phone to end the session.
@@ -182,7 +172,7 @@ async function turn(s,text){
   const card=addCard(s);card.said(text);
   side=s;status("Translating…");
   let out,limit=false,problem="";
-  try{out=await translate(text,src,tgt)}
+  try{out=await phoneScribeTranslate(text,src,tgt)}
   catch(e){limit=!!e.limit;problem=e.message;card.out(limit?problem:"Translation failed: "+problem+". Please say it again.")}
   if(out!==undefined)card.out(out);
   if(me!==step)return;                       // someone pressed Stop meanwhile
